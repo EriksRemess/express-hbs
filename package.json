@@ -38,7 +38,7 @@
     "test": "node --test test/*.js",
     "test:random": "node --test --test-randomize test/*.js",
     "posttest": "npm run lint",
-    "ci": "npm test && npm run lint && npm run test:random && npm run types:verify && npm run types:test && npm run coverage",
+    "ci": "npm --ignore-scripts test && npm run lint && npm run test:random && npm run types:verify && npm run types:test && npm run coverage",
     "types:clean": "rm -rf types",
     "types:build": "tsc -p tsconfig.types.json && mkdir -p types/lib && cp lib/handlebars.d.ts types/lib/handlebars.d.ts",
     "types:rebuild": "npm run types:clean && npm run types:build",
