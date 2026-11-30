@@ -2,7 +2,6 @@ import hbs from '#hbs';
 import { HandlebarsEnvironment } from '#handlebars/base';
 import { createNewLookupObject } from '#handlebars/internal/create-new-lookup-object';
 import { done, hasResolvers, resolve, resolverPendingEntriesKey } from '#lib/resolver';
-import { fromHere } from '#test/fixtures/paths';
 import { describe, it } from '#test/testkit';
 import handlebars from '#handlebars';
 import assert from 'node:assert';
@@ -10,6 +9,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises'
+import { runInNewContext } from 'node:vm'
 
 const resolveCache = (cache) => new Promise((resolve, reject) => done(cache, (err, values) => {
   if (err) {
@@ -31,7 +32,7 @@ const addThrowingUnsafeGetters = (target) => {
 };
 
 describe('lib helpers', () => {
-  const issuesDir = fromHere(import.meta.url, 'issues');
+  const issuesDir = path.join(import.meta.dirname, 'issues');
 
   describe('resolver', () => {
     it('does not call the completion callback again when that callback throws', () => {
@@ -112,6 +113,30 @@ describe('lib helpers', () => {
       assert.throws(() => resolve({}, null, undefined), /Resolver callback must be a function/);
       assert.throws(() => done({}, 'bad-callback'), /Resolver completion callback must be a function/);
     });
+
+    it('stores and drains placeholders in a Map from another realm', async () => {
+      const cache = runInNewContext('new Map()')
+      const id = resolve(cache, (_context, cb) => cb('<value>'))
+      assert.equal(cache.has(id), true)
+      assert.equal((await done(cache))[id], '<value>')
+      assert.equal(await hbs.create()._resolveAsyncHtml(cache, id), '<value>')
+    })
+
+    it('reads a returned thenable once and calls it with its receiver', async () => {
+      const cache = new Map()
+      let reads = 0
+      const result = {
+        get then() {
+          assert.equal(++reads, 1)
+          return function(settle) {
+            assert.equal(this, result)
+            settle('ok')
+          }
+        }
+      }
+      const id = resolve(cache, () => result)
+      assert.equal((await done(cache))[id], 'ok')
+    })
 
     it('should resolve map-based async placeholders with queued and direct entries', async () => {
       const hb = hbs.create();
@@ -665,34 +690,25 @@ describe('lib helpers', () => {
       assert.equal(hb.partialsManifest.length > 0, true);
     });
 
-    it('lists partials without following symlinks', async () => {
-      const hb = hbs.create();
-      const originalGlob = fs.glob;
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-glob-options-'));
-      const partialsDir = path.join(tempRoot, 'partials');
-      let globOptions;
+    it('discovers nested partials by literal extension and skips symlinks', async () => {
+      await using temp = await fs.mkdtempDisposable(path.join(os.tmpdir(), 'ehbs-discovery-'))
+      const root = path.join(temp.path, 'partials')
+      const nested = path.join(root, 'nested')
+      const elsewhere = path.join(temp.path, 'elsewhere')
+      await fs.mkdir(nested, { recursive: true })
+      await fs.mkdir(elsewhere)
+      await fs.writeFile(path.join(nested, 'card.[hbs]'), 'card')
+      await fs.writeFile(path.join(nested, 'other.h'), 'other')
+      await fs.writeFile(path.join(elsewhere, 'extra.[hbs]'), 'extra')
+      await fs.symlink(elsewhere, path.join(root, 'alias'), 'dir')
+      await fs.symlink(path.join(nested, 'card.[hbs]'), path.join(root, 'copy.[hbs]'), 'file')
 
-      await fs.mkdir(partialsDir, { recursive: true });
-
-      fs.glob = async function* (_pattern, options) {
-        globOptions = options;
-      };
-
-      try {
-        hb.express({
-          partialsDir,
-          extname: '.hbs'
-        });
-
-        await hb.cachePartials();
-        assert.equal(globOptions.cwd, partialsDir);
-        assert.equal(globOptions.followSymlinks, false);
-        assert.equal(globOptions.withFileTypes, true);
-      } finally {
-        fs.glob = originalGlob;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
-    });
+      const hb = hbs.create()
+      hb.express({ partialsDir: root, extname: '.[hbs]' })
+      await hb.cachePartials()
+      assert.deepEqual(Object.keys(hb.handlebars.partials), ['nested/card'])
+      assert.equal(hb.compile('{{> nested/card}}')({}), 'card')
+    })
 
     it('cacheLayout returns promise without callback', async () => {
       const hb = hbs.create();
@@ -1086,7 +1102,7 @@ describe('lib helpers', () => {
           '<layout>v1 body</layout>'
         );
 
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await delay(20)
         await fs.writeFile(layoutFile, '<layout>v2 {{{body}}}</layout>', 'utf8');
 
         assert.equal(
@@ -1131,7 +1147,7 @@ describe('lib helpers', () => {
           'v1'
         );
 
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await delay(20)
         await fs.writeFile(templateFile, 'v2', 'utf8');
 
         assert.equal(
@@ -1160,7 +1176,7 @@ describe('lib helpers', () => {
         assert.equal(await hb._renderFile(templateFile, null, renderOptions), 'v1');
 
         const originalStat = await fs.stat(templateFile);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await delay(20)
         await fs.writeFile(templateFile, 'v2', 'utf8');
         await fs.utimes(templateFile, originalStat.atimeMs / 1000, originalStat.mtimeMs / 1000);
 
@@ -1322,7 +1338,7 @@ describe('lib helpers', () => {
 
         assert.equal(await hb._renderFile(templateFile, '{{> shared}}', renderOptions), 'second');
 
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await delay(20)
         await fs.writeFile(firstPartial, 'first-updated', 'utf8');
 
         assert.equal(await hb._renderFile(templateFile, '{{> shared}}', renderOptions), 'second');
@@ -1414,7 +1430,7 @@ describe('lib helpers', () => {
           'used-v1'
         );
 
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await delay(20)
         await fs.writeFile(usedPartialFile, 'used-v2', 'utf8');
 
         assert.equal(

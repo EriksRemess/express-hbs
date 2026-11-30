@@ -5,15 +5,13 @@ import {
 import { compile, precompile } from '#handlebars/compiler/compiler';
 import handlebars from '#handlebars';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
-import { createRequire } from 'node:module';
+import fs from 'node:fs/promises'
 import path from 'node:path';
 import { test } from '#test/testkit';
 import upstreamHandlebars from 'handlebars';
+import upstreamParser from 'handlebars/dist/cjs/handlebars/compiler/base.js'
 
-const require = createRequire(import.meta.url);
-const upstreamParser = require('handlebars/dist/cjs/handlebars/compiler/base.js');
-const ROOT = process.cwd();
+const ROOT = path.resolve(import.meta.dirname, '..')
 const SEARCH_DIRS = [
   path.join(ROOT, 'example'),
   path.join(ROOT, 'test')
@@ -999,15 +997,10 @@ async function collectTemplates(directories) {
   const results = [];
 
   for (const directory of directories) {
-    const entries = await fs.readdir(directory, { withFileTypes: true });
+    const entries = await fs.readdir(directory, { recursive: true, withFileTypes: true })
     for (const entry of entries) {
-      const fullPath = path.join(directory, entry.name);
-      if (entry.isDirectory()) {
-        results.push(...await collectTemplates([fullPath]));
-        continue;
-      }
       if (entry.isFile() && entry.name.endsWith('.hbs')) {
-        results.push(fullPath);
+        results.push(path.join(entry.parentPath, entry.name))
       }
     }
   }

@@ -86,6 +86,16 @@ describe('compiler internals', () => {
     }
   });
 
+  it('preserves string literals when a precompiled template is saved as UTF-8', () => {
+    const literal = '\uD800-\uDC00-\u{1F642}-"\\\n\r\t\0\u2028\u2029'
+    const source = program(content(literal))
+    const stored = Buffer.from(precompile(source), 'utf8').toString('utf8')
+    const spec = Function(`return (${stored})`)()
+    for (const runtime of [runtimeHandlebars, upstreamHandlebars]) {
+      assert.equal(runtime.template(spec)({}), literal)
+    }
+  })
+
   it('validates inputs and exposes lazy compile wrapper methods', () => {
     assert.throws(() => precompile(null), /You must pass a string or Handlebars AST to Handlebars.precompile/);
     assert.throws(() => compile(undefined), /You must pass a string or Handlebars AST to Handlebars.compile/);

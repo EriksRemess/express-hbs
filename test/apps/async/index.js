@@ -1,10 +1,6 @@
 import express from '@eriksremess/express';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const pages = [
   {
@@ -59,7 +55,7 @@ const getRandomNumber = (min, max) => Math.random() * (max - min) + min;
 function create(hbs, env) {
   if (env) process.env.NODE_ENV = env;
   const app = express();
-  const viewsDir = path.join(__dirname, 'views');
+  const viewsDir = path.join(import.meta.dirname, 'views');
 
   // Hook in express-hbs and tell it where known directories reside
   app.engine('hbs', hbs.express({

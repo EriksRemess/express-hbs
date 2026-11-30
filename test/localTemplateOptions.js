@@ -1,14 +1,11 @@
 import hbs from '#hbs';
-import { dirnameFromMeta } from '#test/fixtures/paths';
 import { createLocals, renderTemplate, stripWs } from '#test/helpers';
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
 import path from 'node:path';
 
-const __dirname = dirnameFromMeta(import.meta.url);
-
 describe('local template options', () => {
-  const dirname = path.join(__dirname, 'localTemplateOptions');
+  const dirname = path.join(import.meta.dirname, 'localTemplateOptions');
 
   describe('express', () => {
 

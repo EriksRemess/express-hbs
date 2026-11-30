@@ -1,14 +1,11 @@
 import { create as createExampleApp } from '#example/app';
 import hbs from '#hbs';
-import { dirnameFromMeta } from '#test/fixtures/paths';
 import { request } from '#test/http';
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-
-const __dirname = dirnameFromMeta(import.meta.url);
 
 function incrementCount(readCounts, filename) {
   const key = path.resolve(filename);
@@ -459,7 +456,7 @@ describe('express-hbs', () => {
         assert.match(res.text, /DEFAULT LAYOUT/);
       });
 
-      const filename = path.resolve(__dirname, '../example/views/layout/default.hbs');
+      const filename = path.resolve(import.meta.dirname, '../example/views/layout/default.hbs');
       assert.equal(readCounts[filename], 1);
     });
 
@@ -473,7 +470,7 @@ describe('express-hbs', () => {
         assert.match(res.text, /DEFAULT LAYOUT/);
       });
 
-      const filename = path.resolve(__dirname, '../example/views/layout/default.hbs');
+      const filename = path.resolve(import.meta.dirname, '../example/views/layout/default.hbs');
       assert.equal(readCounts[filename], 1);
     });
 
@@ -488,7 +485,7 @@ describe('express-hbs', () => {
         assert.match(res2.text, /just a comment/);
       });
 
-      const filename = path.resolve(__dirname, '../example/views/partials/sub/comment.hbs');
+      const filename = path.resolve(import.meta.dirname, '../example/views/partials/sub/comment.hbs');
       assert.equal(readCounts[filename], 1);
     });
 
@@ -503,7 +500,7 @@ describe('express-hbs', () => {
         assert.match(res2.text, /just a comment/);
       });
 
-      const filename = path.resolve(__dirname, '../example/views/partials/sub/comment.hbs');
+      const filename = path.resolve(import.meta.dirname, '../example/views/partials/sub/comment.hbs');
       assert.equal(readCounts[filename], 1);
     });
   });

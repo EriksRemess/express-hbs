@@ -1,15 +1,12 @@
 import hbs from '#hbs';
-import { dirnameFromMeta } from '#test/fixtures/paths';
 import { createLocals, renderTemplate, stripWs } from '#test/helpers';
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
 
-const __dirname = dirnameFromMeta(import.meta.url);
-
 describe('non-express', () => {
 
   describe('viewsDir', () => {
-    const dirname = __dirname + '/views/viewsDir';
+    const dirname = import.meta.dirname + '/views/viewsDir';
 
     it('should use viewsDir options', async () => {
       const render = hbs.create().express({

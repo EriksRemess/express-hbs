@@ -1,15 +1,12 @@
 import hbs from '#hbs';
-import { dirnameFromMeta } from '#test/fixtures/paths';
 import { createLocals, renderTemplate, stripWs } from '#test/helpers';
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
 
-const __dirname = dirnameFromMeta(import.meta.url);
-
 describe('helpers', () => {
 
   describe('sync', () => {
-    const dirname = __dirname + '/views/helpers';
+    const dirname = import.meta.dirname + '/views/helpers';
 
     function sync(s) {
       return new hbs.SafeString('-sync-' + s);
@@ -29,7 +26,7 @@ describe('helpers', () => {
   });
 
   describe('async', () => {
-    const dirname = __dirname + '/views/helpers';
+    const dirname = import.meta.dirname + '/views/helpers';
     it('should register functions', async () => {
       const hb = hbs.create();
       function async(s, cb) {

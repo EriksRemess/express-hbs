@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import http from 'node:http';
 import { PassThrough } from 'node:stream';
 
@@ -82,69 +83,31 @@ function requestInProcess(app, path, options = {}) {
   });
 }
 
-function listen(server) {
-  const listenOnce = (port, host) => new Promise((resolve, reject) => {
-    const onError = (err) => {
-      server.off('listening', onListening);
-      reject(err);
-    };
-    const onListening = () => {
-      server.off('error', onError);
-      resolve();
-    };
-
-    server.once('error', onError);
-    server.once('listening', onListening);
-    if (typeof host === 'string') {
-      server.listen(port, host);
-      return;
+async function listen(app) {
+  const server = http.createServer(app)
+  try {
+    await once(server.listen(0, '127.0.0.1'), 'listening')
+  } catch (err) {
+    if (err.code !== 'EADDRINUSE' && err.code !== 'EPERM' && err.code !== 'EACCES') {
+      throw err
     }
-    server.listen(port);
-  });
-
-  return (async () => {
-    try {
-      await listenOnce(0, '127.0.0.1');
-    } catch (err) {
-      if (err && (err.code === 'EADDRINUSE' || err.code === 'EPERM' || err.code === 'EACCES')) {
-        await listenOnce(0);
-        return;
-      }
-      throw err;
-    }
-  })();
-}
-
-function close(server) {
-  return new Promise((resolve, reject) => {
-    server.close((err) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve();
-    });
-  });
+    await once(server.listen(0), 'listening')
+  }
+  return server
 }
 
 async function requestWithFetch(app, path, options = {}) {
-  const server = http.createServer(app);
-  await listen(server);
-
-  try {
-    const address = server.address();
-    const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
-      method: options.method ?? 'GET',
-      headers: options.headers,
-      body: options.body
-    });
-    return {
-      statusCode: response.status,
-      headers: Object.fromEntries(response.headers.entries()),
-      text: await response.text()
-    };
-  } finally {
-    await close(server);
+  await using server = await listen(app)
+  const address = server.address()
+  const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
+    method: options.method ?? 'GET',
+    headers: options.headers,
+    body: options.body
+  })
+  return {
+    statusCode: response.status,
+    headers: Object.fromEntries(response.headers),
+    text: await response.text()
   }
 }
 

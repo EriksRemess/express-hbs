@@ -1,25 +1,20 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { createRequire } from 'node:module'
 import { performance } from 'node:perf_hooks'
-import { fileURLToPath } from 'node:url'
 import {
   parse as forkParse,
   parseWithoutProcessing as forkParseWithoutProcessing
 } from '../lib/handlebars/compiler/parser.js'
 
-const require = createRequire(import.meta.url)
-
 let originalParser
 try {
-  originalParser = require('handlebars/dist/cjs/handlebars/compiler/base.js')
+  originalParser = (await import('handlebars/dist/cjs/handlebars/compiler/base.js')).default
 } catch (error) {
   console.error('Missing benchmark dependency "handlebars". Run: npm install --prefix benchmark')
   throw error
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const baselineTemplateFile = path.join(__dirname, 'fixtures', 'views', 'index.hbs')
+const baselineTemplateFile = path.join(import.meta.dirname, 'fixtures', 'views', 'index.hbs')
 
 const profile = process.env.PARSER_PROFILE ?? 'quick'
 const profileDefaults = {
@@ -237,7 +232,7 @@ function median(values) {
   if (values.length === 0) {
     return 0
   }
-  const sorted = [...values].sort((a, b) => a - b)
+  const sorted = values.toSorted((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
   if (sorted.length % 2 === 0) {
     return (sorted[middle - 1] + sorted[middle]) / 2
@@ -330,8 +325,8 @@ function printSummary(aggregates, sourceNames, stageNames) {
 
 function getRuntimeInfo() {
   return {
-    name: process.release?.name ?? 'node',
-    version: process.versions?.node ?? process.version,
+    name: process.release.name,
+    version: process.versions.node,
     executable: process.execPath
   }
 }

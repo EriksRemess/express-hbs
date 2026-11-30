@@ -1,12 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict'
 import forkHbs from '../lib/hbs.js';
-
-const require = createRequire(import.meta.url);
 
 const referenceModule = process.env.BENCH_REFERENCE_MODULE
 const referenceName = referenceModule ? 'reference' : 'original'
@@ -15,15 +12,14 @@ if (referenceModule) {
   referenceHbs = (await import(pathToFileURL(path.resolve(referenceModule)).href)).default
 } else {
   try {
-    referenceHbs = require('tryghost-express-hbs')
+    referenceHbs = (await import('tryghost-express-hbs')).default
   } catch (error) {
     console.error('Missing benchmark dependency "tryghost-express-hbs". Run: npm install --prefix benchmark')
     throw error
   }
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fixturesDir = path.join(__dirname, 'fixtures');
+const fixturesDir = path.join(import.meta.dirname, 'fixtures');
 const viewsDir = path.join(fixturesDir, 'views');
 const partialsDir = path.join(fixturesDir, 'partials');
 const layoutsDir = path.join(fixturesDir, 'layouts');
@@ -355,7 +351,7 @@ function median(values) {
   if (values.length === 0) {
     return 0;
   }
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.toSorted((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   if (sorted.length % 2 === 0) {
     return (sorted[middle - 1] + sorted[middle]) / 2;
@@ -431,25 +427,9 @@ function printSummary(aggregates) {
 }
 
 function getRuntimeInfo() {
-  if (typeof Bun !== 'undefined') {
-    return {
-      name: 'bun',
-      version: Bun.version,
-      executable: process.execPath
-    };
-  }
-
-  if (typeof Deno !== 'undefined') {
-    return {
-      name: 'deno',
-      version: Deno.version?.deno ?? 'unknown',
-      executable: process.execPath
-    };
-  }
-
   return {
-    name: process.release?.name ?? 'node',
-    version: process.versions?.node ?? process.version,
+    name: process.release.name,
+    version: process.versions.node,
     executable: process.execPath
   };
 }

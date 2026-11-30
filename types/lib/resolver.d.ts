@@ -1,6 +1,11 @@
 export type ResolverCache = Map<string, Promise<unknown>> | Record<string, Promise<unknown>>;
 export declare const resolverPendingEntriesKey: unique symbol;
 /**
+ * @param {ResolverCache} cache
+ * @returns {cache is Map<string, Promise<unknown>>}
+ */
+export declare function isResolverMap(cache: ResolverCache): cache is Map<string, Promise<unknown>>;
+/**
  * Creates and stores an async placeholder id.
  *
  * @param {ResolverCache} cache

@@ -1,6 +1,5 @@
 import layoutsDirApp from '#example/app-layoutsDir';
 import hbs from '#hbs';
-import { dirnameFromMeta } from '#test/fixtures/paths';
 import { createLocals, renderTemplate, renderTemplateResult, stripWs } from '#test/helpers';
 import { request } from '#test/http';
 import { beforeEach, describe, it } from '#test/testkit';
@@ -8,8 +7,6 @@ import assert from 'node:assert';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-
-const __dirname = dirnameFromMeta(import.meta.url);
 
 describe('layouts', () => {
   it('allows child layout names beginning with two dots without permitting traversal', async () => {
@@ -109,14 +106,14 @@ describe('layouts', () => {
   })
 
   it('resolves absolute layouts with only an explicit restriction root and rejects escapes', async () => {
-    const root = path.join(__dirname, 'views/disableLayoutDirective');
+    const root = path.join(import.meta.dirname, 'views/disableLayoutDirective');
     const hb = hbs.create();
     hb.express({ restrictLayoutsTo: root });
     assert.equal(stripWs(await hb._renderFile(path.join(root, 'aside.hbs'), 'PAGE', {
       layout: path.join(root, 'layouts/default.hbs')
     })), '<dld>PAGE</dld>');
     await assert.rejects(hb._renderFile(path.join(root, 'aside.hbs'), 'PAGE', {
-      layout: path.join(__dirname, 'issues/53/default.hbs')
+      layout: path.join(import.meta.dirname, 'issues/53/default.hbs')
     }), /does not reside in/);
   });
 
@@ -158,7 +155,7 @@ describe('layouts', () => {
     });
 
     it('should render declarative layouts when layoutsDir is an array', async () => {
-      const exampleViews = path.join(__dirname, '../example/views');
+      const exampleViews = path.join(import.meta.dirname, '../example/views');
       const emptyLayoutsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layouts-first-'));
 
       try {
@@ -180,7 +177,7 @@ describe('layouts', () => {
     });
 
     it('should resolve options.layout from the first matching layoutsDir', async () => {
-      const exampleViews = path.join(__dirname, '../example/views');
+      const exampleViews = path.join(import.meta.dirname, '../example/views');
       const emptyLayoutsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layouts-options-first-'));
 
       try {
@@ -202,7 +199,7 @@ describe('layouts', () => {
 
 
   describe('options.layout', () => {
-    const dirname = __dirname + '/views/disableLayoutDirective';
+    const dirname = import.meta.dirname + '/views/disableLayoutDirective';
 
     it('should process template-specified layout without option', async () => {
       const render = hbs.create().express({
@@ -231,7 +228,7 @@ describe('layouts', () => {
 
     it('should error when using a layout outside of the restrictLayoutsTo', async () => {
       const render = hbs.create().express({
-        restrictLayoutsTo: path.resolve(path.join(__dirname, '../'))
+        restrictLayoutsTo: path.resolve(path.join(import.meta.dirname, '../'))
       });
       const locals = createLocals('express', dirname, { layout: '/Users/egg/Code/Ghost/ghost/core/package.json' });
       const result = await renderTemplateResult(render, dirname + '/aside.hbs', locals);
@@ -242,7 +239,7 @@ describe('layouts', () => {
 
     it('should reject options.layout outside the inferred safe root when restrictLayoutsTo is unset', async () => {
       const render = hbs.create().express({});
-      const outsideLayout = path.join(__dirname, 'issues/53/default.hbs');
+      const outsideLayout = path.join(import.meta.dirname, 'issues/53/default.hbs');
       const locals = createLocals('express', dirname, { layout: outsideLayout });
       const result = await renderTemplateResult(render, dirname + '/aside.hbs', locals);
       assert(result.err);

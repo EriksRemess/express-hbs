@@ -1,5 +1,4 @@
 import hbs from '#hbs';
-import { fromHere } from '#test/fixtures/paths';
 import {
   createLocals as createExpressLocals,
   renderTemplate,
@@ -15,7 +14,7 @@ import path from 'node:path';
 const createLocals = (dirname, locals) => createExpressLocals('express', dirname, locals);
 
 describe('issue-22 template', () => {
-  const dirname = fromHere(import.meta.url, 'issues/22');
+  const dirname = path.join(import.meta.dirname, 'issues/22');
 
   it('should use multiple layouts with caching', async () => {
     const render = hbs.create().express({
@@ -33,7 +32,7 @@ describe('issue-22 template', () => {
 });
 
 describe('issue-23', () => {
-  const dirname = fromHere(import.meta.url, 'issues/23');
+  const dirname = path.join(import.meta.dirname, 'issues/23');
   const renderOptions = { cache: true, settings: { views: dirname + '/views' } };
 
   it('should not pass an empty or missing partial to handlebars', async () => {
@@ -84,7 +83,7 @@ describe('issue-23', () => {
 });
 
 describe('issue-21', () => {
-  const dirname = fromHere(import.meta.url, 'issues/21');
+  const dirname = path.join(import.meta.dirname, 'issues/21');
   const render = hbs.create().express({
     layoutsDir: dirname + '/views/layouts',
     restrictLayoutsTo: dirname
@@ -125,7 +124,7 @@ describe('issue-21', () => {
 });
 
 describe('issue-49', () => {
-  const dirname = fromHere(import.meta.url, 'issues/49');
+  const dirname = path.join(import.meta.dirname, 'issues/49');
 
   it('should report filename with error', async () => {
     const hb = hbs.create();
@@ -171,7 +170,7 @@ describe('issue-49', () => {
 });
 
 describe('issue-53', () => {
-  const dirname = fromHere(import.meta.url, 'issues/53');
+  const dirname = path.join(import.meta.dirname, 'issues/53');
 
   it('should use block with async helpers', async () => {
     const hb = hbs.create();
@@ -191,7 +190,7 @@ describe('issue-53', () => {
 });
 
 describe('issue-59', () => {
-  const dirname = fromHere(import.meta.url, 'issues/59');
+  const dirname = path.join(import.meta.dirname, 'issues/59');
 
   it('should escape or not', async () => {
     const hb = hbs.create();
@@ -225,7 +224,7 @@ describe('issue-59', () => {
 });
 
 describe('issue-73', () => {
-  const dirname = fromHere(import.meta.url, 'issues/73');
+  const dirname = path.join(import.meta.dirname, 'issues/73');
 
   it('should allow compile options', async () => {
     const hb = hbs.create();
@@ -250,7 +249,7 @@ describe('issue-73', () => {
 });
 
 describe('issue-62', () => {
-  const dirname = fromHere(import.meta.url, 'issues/62');
+  const dirname = path.join(import.meta.dirname, 'issues/62');
 
   it('should provide options for async helpers', async () => {
     const hb = hbs.create();
@@ -303,7 +302,7 @@ describe('issue-62', () => {
 });
 
 describe('issue-76', () => {
-  const dirname = fromHere(import.meta.url, 'issues/76');
+  const dirname = path.join(import.meta.dirname, 'issues/76');
 
   it('should allow cachePartials to be called independently of render', async () => {
     const hb = hbs.create();
@@ -327,7 +326,7 @@ describe('issue-76', () => {
 });
 
 describe('issue-84', () => {
-  const dirname = fromHere(import.meta.url, 'issues/84');
+  const dirname = path.join(import.meta.dirname, 'issues/84');
 
   it('should render deeply nested partials', async () => {
     const render = hbs.create().express({
@@ -345,7 +344,7 @@ describe('issue-84', () => {
 });
 
 describe('issue-144', () => {
-  const dirname = fromHere(import.meta.url, 'issues/144');
+  const dirname = path.join(import.meta.dirname, 'issues/144');
 
   it('should repalce with async helpers even special string like $\'', async () => {
     const hb = hbs.create();
@@ -365,7 +364,7 @@ describe('issue-144', () => {
 });
 
 describe('issue-153', () => {
-  const dirname = fromHere(import.meta.url, 'issues/153');
+  const dirname = path.join(import.meta.dirname, 'issues/153');
 
   it('should concat contentFor blocks with newline', async () => {
     const hb = hbs.create();
@@ -379,7 +378,7 @@ describe('issue-153', () => {
 });
 
 describe('issue-270', () => {
-  const dirname = fromHere(import.meta.url, 'issues/270');
+  const dirname = path.join(import.meta.dirname, 'issues/270');
   const viewsDir = dirname + '/views';
   const indexFile = viewsDir + '/index.hbs';
 
@@ -508,7 +507,7 @@ describe('issue-270', () => {
 });
 
 describe('issue-160', () => {
-  const dirname = fromHere(import.meta.url, 'issues/160');
+  const dirname = path.join(import.meta.dirname, 'issues/160');
 
   it('should pass handlebars options to async helpers with multiple arguments', async () => {
     const hb = hbs.create();
@@ -535,7 +534,7 @@ describe('issue-160', () => {
 });
 
 describe('issue-161', () => {
-  const dirname = fromHere(import.meta.url, 'issues/161');
+  const dirname = path.join(import.meta.dirname, 'issues/161');
   const templateFile = dirname + '/default.hbs';
   const indexFile = dirname + '/index.hbs';
 

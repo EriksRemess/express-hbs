@@ -4,6 +4,7 @@ import { create as createAsyncApp } from '#test/apps/async/index';
 import { request } from '#test/http';
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 
 async function makeUserRequest(app, user) {
   const res = await request(app, '/', {
@@ -305,7 +306,7 @@ describe('async', () => {
     await assert.rejects(hb._renderFile('/tmp/failed-render.hbs', '{{later}}{{fail}}!', {}), /render failure/);
     pending.reject(new Error('late helper failure'));
     // Give Node's unhandled-rejection tracking a turn before the test finishes.
-    await new Promise(resolve => setImmediate(resolve));
+    await yieldToEventLoop()
   });
 
   it('should render all async helpers', async () => {

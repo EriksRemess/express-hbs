@@ -2,20 +2,9 @@ import hbsDefault from '#hbs';
 import express from '@eriksremess/express';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const relative = (filePath) => path.join(__dirname, filePath);
+const relative = (filePath) => path.join(import.meta.dirname, filePath);
 const isSafeAttrName = (name) => /^[A-Za-z_:][A-Za-z0-9:._-]*$/.test(name);
-
-function isMainModule() {
-  if (!process.argv[1]) {
-    return false;
-  }
-  return import.meta.url === pathToFileURL(process.argv[1]).href;
-}
 
 function startServer(app, port = 3000) {
   const server = app.listen(port, () => {
@@ -59,7 +48,7 @@ export function create(hbs, env) {
   });
 
   // Register async helpers
-  hbs.registerAsyncHelper('readFile', async (filename, cb) => {
+  hbs.registerAsyncHelper('readFile', async (filename) => {
     let content = '';
     try {
       const resolvedPath = path.resolve(viewsDir, filename);
@@ -77,7 +66,7 @@ export function create(hbs, env) {
     } catch (err) {
       console.error(err);
     }
-    cb(new hbs.SafeString(content));
+    return new hbs.SafeString(content)
   });
 
   const fruits = [
@@ -135,7 +124,7 @@ export function create(hbs, env) {
   return app;
 }
 
-if (isMainModule()) {
+if (import.meta.main) {
   startServer(create(hbsDefault));
 }
 

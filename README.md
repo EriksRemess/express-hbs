@@ -4,7 +4,7 @@ Express handlebars template engine with multiple layouts, blocks and cached part
 
 ## Fork Notice
 
-This project is an update of the original `express-hbs`, focused on Node.js 26+ and Express 5 compatibility.
+This project is an update of the original `express-hbs`, focused on Node.js 26.13.1+ and Express 5 compatibility.
 
 - Original project: https://github.com/TryGhost/express-hbs
 - Fork (this project): https://github.com/EriksRemess/express-hbs
@@ -14,10 +14,8 @@ All credit for the engine design and original implementation goes to the origina
 
 ## Requirements
 
-- Node.js 26.0.0 or newer.
+- Node.js 26.13.1 or newer.
 - Express 5.
-
-Node.js 26 is a Current release before its planned LTS transition in October 2026.
 
 ## v2.0.0
 
@@ -38,11 +36,9 @@ To use with Express 5:
 
 ```js
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import hbs from '@eriksremess/express-hbs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const viewsDir = path.join(__dirname, 'views');
+const viewsDir = path.join(import.meta.dirname, 'views');
 
 // Use `.hbs` for extensions and find partials in `views/partials`.
 app.engine('hbs', hbs.express({
@@ -305,7 +301,7 @@ import i18n from 'i18n';
 i18n.configure({
   locales: ['en', 'fr'],
   cookie: 'locale',
-  directory: path.join(__dirname, 'locales')
+  directory: path.join(import.meta.dirname, 'locales')
 });
 
 app.engine('hbs', hbs.express({

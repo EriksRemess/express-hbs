@@ -10,23 +10,19 @@
 import express from '@eriksremess/express';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import i18n from 'i18n';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 function create(hbs, env) {
   if (env) process.env.NODE_ENV = env;
 
   const app = express();
-  const viewsDir = path.join(__dirname, 'views');
+  const viewsDir = path.join(import.meta.dirname, 'views');
 
   // minimal config
   i18n.configure({
     locales: ['en', 'fr'],
     cookie: 'locale',
-    directory: path.join(__dirname, 'locales')
+    directory: path.join(import.meta.dirname, 'locales')
   });
 
   // Hook in express-hbs and tell it where known directories reside

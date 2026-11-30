@@ -1,7 +1,7 @@
 {
   "name": "@eriksremess/express-hbs",
   "version": "2.5.9",
-  "description": "Fork of express-hbs updated for Node.js 26+ and Express 5.",
+  "description": "Fork of express-hbs updated for Node.js 26.13.1+ and Express 5.",
   "keywords": [
     "express5",
     "express",
@@ -64,7 +64,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=26.0.0"
+    "node": ">=26.13.1"
   },
   "devDependencies": {
     "@eriksremess/express": "5.2.10",
