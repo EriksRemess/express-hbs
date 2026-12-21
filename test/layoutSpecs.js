@@ -1,101 +1,88 @@
 import layoutsDirApp from '#example/app-layoutsDir';
 import hbs from '#hbs';
-import { createLocals, renderTemplate, renderTemplateResult, stripWs } from '#test/helpers';
+import { createLocals, createTempDir, renderTemplate, renderTemplateResult, stripWs } from '#test/helpers';
 import { request } from '#test/http';
 import { beforeEach, describe, it } from '#test/testkit';
 import assert from 'node:assert';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
 describe('layouts', () => {
   it('allows child layout names beginning with two dots without permitting traversal', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-dots-'));
-    try {
-      const layoutsDir = path.join(root, 'layouts');
-      await fs.mkdir(layoutsDir);
-      await fs.writeFile(path.join(layoutsDir, '..layout.hbs'), 'LAYOUT[{{{body}}}]');
-      await fs.writeFile(path.join(root, 'outside.hbs'), 'OUTSIDE');
-      for (const restrictLayoutsTo of [undefined, layoutsDir]) {
-        const hb = hbs.create();
-        hb.express({ layoutsDir: [layoutsDir], restrictLayoutsTo });
-        assert.equal(await hb._renderFile(path.join(layoutsDir, 'page.hbs'), 'PAGE', {
-          layout: './..layout.hbs'
-        }), 'LAYOUT[PAGE]');
-        assert.equal((await hb.cacheLayout(path.join(layoutsDir, '..layout.hbs'), false))[0]({ body: 'PAGE' }), 'LAYOUT[PAGE]');
-        await assert.rejects(hb._renderFile(path.join(layoutsDir, 'page.hbs'), 'PAGE', {
-          layout: '../outside.hbs'
-        }), /does not reside in/);
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
+    await using temp = await createTempDir('ehbs-layout-dots-')
+    const root = temp.path
+    const layoutsDir = path.join(root, 'layouts');
+    await fs.mkdir(layoutsDir);
+    await fs.writeFile(path.join(layoutsDir, '..layout.hbs'), 'LAYOUT[{{{body}}}]');
+    await fs.writeFile(path.join(root, 'outside.hbs'), 'OUTSIDE');
+    for (const restrictLayoutsTo of [undefined, layoutsDir]) {
+      const hb = hbs.create();
+      hb.express({ layoutsDir: [layoutsDir], restrictLayoutsTo });
+      assert.equal(await hb._renderFile(path.join(layoutsDir, 'page.hbs'), 'PAGE', {
+        layout: './..layout.hbs'
+      }), 'LAYOUT[PAGE]');
+      assert.equal((await hb.cacheLayout(path.join(layoutsDir, '..layout.hbs'), false))[0]({ body: 'PAGE' }), 'LAYOUT[PAGE]');
+      await assert.rejects(hb._renderFile(path.join(layoutsDir, 'page.hbs'), 'PAGE', {
+        layout: '../outside.hbs'
+      }), /does not reside in/);
     }
   });
 
   it('keeps cached parent resolution separate for overlapping layout directories', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-cache-'));
-    try {
-      const sub = path.join(root, 'sub');
-      await fs.mkdir(sub);
-      await fs.writeFile(path.join(root, 'parent.hbs'), 'OUTER[{{{body}}}]');
-      await fs.writeFile(path.join(sub, 'parent.hbs'), 'INNER[{{{body}}}]');
-      await fs.writeFile(path.join(sub, 'child.hbs'), '{{!< parent}}CHILD[{{{body}}}]');
-      for (const cache of [false, true]) {
-        const hb = hbs.create();
-        hb.express({ layoutsDir: [root, sub], restrictLayoutsTo: root });
-        for (const [layout, expected] of [
-          ['sub/child', 'OUTER[CHILD[PAGE]]'],
-          ['child', 'INNER[CHILD[PAGE]]'],
-          ['sub/child', 'OUTER[CHILD[PAGE]]']
-        ]) {
-          assert.equal(await hb._renderFile(path.join(root, 'page.hbs'), 'PAGE', { layout, cache }), expected);
-        }
+    await using temp = await createTempDir('ehbs-layout-cache-')
+    const root = temp.path
+    const sub = path.join(root, 'sub');
+    await fs.mkdir(sub);
+    await fs.writeFile(path.join(root, 'parent.hbs'), 'OUTER[{{{body}}}]');
+    await fs.writeFile(path.join(sub, 'parent.hbs'), 'INNER[{{{body}}}]');
+    await fs.writeFile(path.join(sub, 'child.hbs'), '{{!< parent}}CHILD[{{{body}}}]');
+    for (const cache of [false, true]) {
+      const hb = hbs.create();
+      hb.express({ layoutsDir: [root, sub], restrictLayoutsTo: root });
+      for (const [layout, expected] of [
+        ['sub/child', 'OUTER[CHILD[PAGE]]'],
+        ['child', 'INNER[CHILD[PAGE]]'],
+        ['sub/child', 'OUTER[CHILD[PAGE]]']
+      ]) {
+        assert.equal(await hb._renderFile(path.join(root, 'page.hbs'), 'PAGE', { layout, cache }), expected);
       }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
     }
   });
 
   it('reports a missing parent of the first matching layout', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-missing-parent-'))
-    try {
-      const first = path.join(root, 'first')
-      const second = path.join(root, 'second')
-      await fs.mkdir(first)
-      await fs.mkdir(second)
-      await fs.writeFile(path.join(first, 'child.hbs'), '{{!< parent}}{{{body}}}')
-      await fs.writeFile(path.join(second, 'child.hbs'), 'fallback')
-      const hb = hbs.create()
-      hb.express({ layoutsDir: [first, second] })
-      for (const cache of [false, true]) {
-        await assert.rejects(hb._renderFile(path.join(root, 'page.hbs'), 'page', { layout: 'child', cache }),
-          { code: 'ENOENT', path: path.join(first, 'parent.hbs') })
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
+    await using temp = await createTempDir('ehbs-missing-parent-')
+    const root = temp.path
+    const first = path.join(root, 'first')
+    const second = path.join(root, 'second')
+    await fs.mkdir(first)
+    await fs.mkdir(second)
+    await fs.writeFile(path.join(first, 'child.hbs'), '{{!< parent}}{{{body}}}')
+    await fs.writeFile(path.join(second, 'child.hbs'), 'fallback')
+    const hb = hbs.create()
+    hb.express({ layoutsDir: [first, second] })
+    for (const cache of [false, true]) {
+      await assert.rejects(hb._renderFile(path.join(root, 'page.hbs'), 'page', { layout: 'child', cache }),
+        { code: 'ENOENT', path: path.join(first, 'parent.hbs') })
     }
   })
 
   it('resolves an absolute layout and its parent in the second configured directory', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-absolute-layout-'))
-    try {
-      const first = path.join(root, 'first')
-      const second = path.join(root, 'second')
-      await fs.mkdir(first)
-      await fs.mkdir(second)
-      const layout = path.join(second, 'child.hbs')
-      await fs.writeFile(layout, '{{!< parent}}child[{{{body}}}]')
-      await fs.writeFile(path.join(second, 'parent.hbs'), 'parent[{{{body}}}]')
-      for (const restrictLayoutsTo of [undefined, root]) {
-        const hb = hbs.create()
-        hb.express({ layoutsDir: [first, second], restrictLayoutsTo })
-        for (const cache of [false, true]) {
-          assert.equal(await hb._renderFile(path.join(root, 'page.hbs'), 'page', { layout, cache }),
-            'parent[child[page]]')
-        }
+    await using temp = await createTempDir('ehbs-absolute-layout-')
+    const root = temp.path
+    const first = path.join(root, 'first')
+    const second = path.join(root, 'second')
+    await fs.mkdir(first)
+    await fs.mkdir(second)
+    const layout = path.join(second, 'child.hbs')
+    await fs.writeFile(layout, '{{!< parent}}child[{{{body}}}]')
+    await fs.writeFile(path.join(second, 'parent.hbs'), 'parent[{{{body}}}]')
+    for (const restrictLayoutsTo of [undefined, root]) {
+      const hb = hbs.create()
+      hb.express({ layoutsDir: [first, second], restrictLayoutsTo })
+      for (const cache of [false, true]) {
+        assert.equal(await hb._renderFile(path.join(root, 'page.hbs'), 'page', { layout, cache }),
+          'parent[child[page]]')
       }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true })
     }
   })
 
@@ -156,44 +143,38 @@ describe('layouts', () => {
 
     it('should render declarative layouts when layoutsDir is an array', async () => {
       const exampleViews = path.join(import.meta.dirname, '../example/views');
-      const emptyLayoutsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layouts-first-'));
+      await using temp = await createTempDir('ehbs-layouts-first-')
+      const emptyLayoutsDir = temp.path
 
-      try {
-        const render = hbs.create().express({
-          partialsDir: [path.join(exampleViews, 'partials'), path.join(exampleViews, 'partials-other')],
-          layoutsDir: [emptyLayoutsDir, path.join(exampleViews, 'layout')]
-        });
-        const locals = createLocals('express', exampleViews, {
-          cache: true,
-          title: 'My favorite fruits',
-          fruits: [{ name: 'apple' }]
-        });
-        const html = await renderTemplate(render, path.join(exampleViews, 'fruits/index-layoutsDir.hbs'), locals);
-        assert.match(html, /DECLARATIVE LAYOUT/);
-        assert.match(html, /<!DOCTYPE html>/);
-      } finally {
-        await fs.rm(emptyLayoutsDir, { recursive: true, force: true });
-      }
+      const render = hbs.create().express({
+        partialsDir: [path.join(exampleViews, 'partials'), path.join(exampleViews, 'partials-other')],
+        layoutsDir: [emptyLayoutsDir, path.join(exampleViews, 'layout')]
+      });
+      const locals = createLocals('express', exampleViews, {
+        cache: true,
+        title: 'My favorite fruits',
+        fruits: [{ name: 'apple' }]
+      });
+      const html = await renderTemplate(render, path.join(exampleViews, 'fruits/index-layoutsDir.hbs'), locals);
+      assert.match(html, /DECLARATIVE LAYOUT/);
+      assert.match(html, /<!DOCTYPE html>/);
     });
 
     it('should resolve options.layout from the first matching layoutsDir', async () => {
       const exampleViews = path.join(import.meta.dirname, '../example/views');
-      const emptyLayoutsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layouts-options-first-'));
+      await using temp = await createTempDir('ehbs-layouts-options-first-')
+      const emptyLayoutsDir = temp.path
 
-      try {
-        const render = hbs.create().express({
-          partialsDir: [path.join(exampleViews, 'partials'), path.join(exampleViews, 'partials-other')],
-          layoutsDir: [emptyLayoutsDir, path.join(exampleViews, 'layout')]
-        });
-        const locals = createLocals('express', exampleViews, {
-          layout: 'veggie',
-          veggies: [{ name: 'carrot' }]
-        });
-        const html = await renderTemplate(render, path.join(exampleViews, 'veggies.hbs'), locals);
-        assert.match(html, /PROGRAMMATIC LAYOUT/);
-      } finally {
-        await fs.rm(emptyLayoutsDir, { recursive: true, force: true });
-      }
+      const render = hbs.create().express({
+        partialsDir: [path.join(exampleViews, 'partials'), path.join(exampleViews, 'partials-other')],
+        layoutsDir: [emptyLayoutsDir, path.join(exampleViews, 'layout')]
+      });
+      const locals = createLocals('express', exampleViews, {
+        layout: 'veggie',
+        veggies: [{ name: 'carrot' }]
+      });
+      const html = await renderTemplate(render, path.join(exampleViews, 'veggies.hbs'), locals);
+      assert.match(html, /PROGRAMMATIC LAYOUT/);
     });
   });
 

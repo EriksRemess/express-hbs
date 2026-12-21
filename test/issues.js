@@ -1,6 +1,7 @@
 import hbs from '#hbs';
 import {
   createLocals as createExpressLocals,
+  createTempDir,
   renderTemplate,
   renderTemplateResult,
   stripWs
@@ -8,7 +9,6 @@ import {
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 
 const createLocals = (dirname, locals) => createExpressLocals('express', dirname, locals);
@@ -413,96 +413,87 @@ describe('issue-270', () => {
 
   it('should reject layouts that escape restrictLayoutsTo through symlinks', async () => {
     const hb = hbs.create();
-    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'express-hbs-issue-270-'));
+    await using temp = await createTempDir('express-hbs-issue-270-')
+    const tempRoot = temp.path
     const symlinkTarget = path.join(tempRoot, 'outside', 'default.hbs');
 
-    try {
-      const tempViewsDir = path.join(tempRoot, 'views');
-      const tempLayoutsDir = path.join(tempViewsDir, 'layouts');
-      const indexPath = path.join(tempViewsDir, 'index.hbs');
-      const symlinkPath = path.join(tempLayoutsDir, 'linked.hbs');
+    const tempViewsDir = path.join(tempRoot, 'views');
+    const tempLayoutsDir = path.join(tempViewsDir, 'layouts');
+    const indexPath = path.join(tempViewsDir, 'index.hbs');
+    const symlinkPath = path.join(tempLayoutsDir, 'linked.hbs');
 
-      await fs.mkdir(tempLayoutsDir, { recursive: true });
-      await fs.mkdir(path.dirname(symlinkTarget), { recursive: true });
-      await fs.writeFile(indexPath, 'Hello');
-      await fs.writeFile(symlinkTarget, '<outside>{{{body}}}</outside>');
-      await fs.symlink(symlinkTarget, symlinkPath);
+    await fs.mkdir(tempLayoutsDir, { recursive: true });
+    await fs.mkdir(path.dirname(symlinkTarget), { recursive: true });
+    await fs.writeFile(indexPath, 'Hello');
+    await fs.writeFile(symlinkTarget, '<outside>{{{body}}}</outside>');
+    await fs.symlink(symlinkTarget, symlinkPath);
 
-      const render = hb.express({
-        restrictLayoutsTo: tempViewsDir
-      });
-      const locals = createLocals(tempViewsDir, {
-        cache: true,
-        layout: symlinkPath
-      });
+    const render = hb.express({
+      restrictLayoutsTo: tempViewsDir
+    });
+    const locals = createLocals(tempViewsDir, {
+      cache: true,
+      layout: symlinkPath
+    });
 
-      const result = await renderTemplateResult(render, indexPath, locals);
-      assert(result.err);
-      assert(result.err.message.includes('does not reside in'));
-    } finally {
-      await fs.rm(tempRoot, { recursive: true, force: true });
-    }
+    const result = await renderTemplateResult(render, indexPath, locals);
+    assert(result.err);
+    assert(result.err.message.includes('does not reside in'));
   });
 
   it('should reject declarative layouts that escape the implicit views root', async () => {
     const hb = hbs.create();
-    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'express-hbs-issue-270-declared-'));
+    await using temp = await createTempDir('express-hbs-issue-270-declared-')
+    const tempRoot = temp.path
 
-    try {
-      const tempViewsDir = path.join(tempRoot, 'views');
-      const nestedViewsDir = path.join(tempViewsDir, 'nested');
-      const outsideDir = path.join(tempRoot, 'outside');
-      const indexPath = path.join(nestedViewsDir, 'index.hbs');
-      const outsideLayoutPath = path.join(outsideDir, 'default.hbs');
+    const tempViewsDir = path.join(tempRoot, 'views');
+    const nestedViewsDir = path.join(tempViewsDir, 'nested');
+    const outsideDir = path.join(tempRoot, 'outside');
+    const indexPath = path.join(nestedViewsDir, 'index.hbs');
+    const outsideLayoutPath = path.join(outsideDir, 'default.hbs');
 
-      await fs.mkdir(nestedViewsDir, { recursive: true });
-      await fs.mkdir(outsideDir, { recursive: true });
-      await fs.writeFile(indexPath, '{{!< ../../outside/default}}Hello');
-      await fs.writeFile(outsideLayoutPath, '<outside>{{{body}}}</outside>');
+    await fs.mkdir(nestedViewsDir, { recursive: true });
+    await fs.mkdir(outsideDir, { recursive: true });
+    await fs.writeFile(indexPath, '{{!< ../../outside/default}}Hello');
+    await fs.writeFile(outsideLayoutPath, '<outside>{{{body}}}</outside>');
 
-      const render = hb.express();
-      const locals = createLocals(tempViewsDir, {
-        cache: true
-      });
+    const render = hb.express();
+    const locals = createLocals(tempViewsDir, {
+      cache: true
+    });
 
-      const result = await renderTemplateResult(render, indexPath, locals);
-      assert(result.err);
-      assert(result.err.message.includes('does not reside in'));
-    } finally {
-      await fs.rm(tempRoot, { recursive: true, force: true });
-    }
+    const result = await renderTemplateResult(render, indexPath, locals);
+    assert(result.err);
+    assert(result.err.message.includes('does not reside in'));
   });
 
   it('should allow declarative layouts for templates resolved from a later views directory', async () => {
     const hb = hbs.create();
-    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'express-hbs-issue-270-multi-views-'));
+    await using temp = await createTempDir('express-hbs-issue-270-multi-views-')
+    const tempRoot = temp.path
 
-    try {
-      const viewsA = path.join(tempRoot, 'views-a');
-      const viewsB = path.join(tempRoot, 'views-b');
-      const indexPath = path.join(viewsB, 'index.hbs');
-      const layoutPath = path.join(viewsB, 'layouts', 'default.hbs');
+    const viewsA = path.join(tempRoot, 'views-a');
+    const viewsB = path.join(tempRoot, 'views-b');
+    const indexPath = path.join(viewsB, 'index.hbs');
+    const layoutPath = path.join(viewsB, 'layouts', 'default.hbs');
 
-      await fs.mkdir(path.dirname(layoutPath), { recursive: true });
-      await fs.mkdir(viewsA, { recursive: true });
-      await fs.writeFile(indexPath, '{{!< layouts/default}}Hello');
-      await fs.writeFile(layoutPath, '<layout>{{{body}}}</layout>');
+    await fs.mkdir(path.dirname(layoutPath), { recursive: true });
+    await fs.mkdir(viewsA, { recursive: true });
+    await fs.writeFile(indexPath, '{{!< layouts/default}}Hello');
+    await fs.writeFile(layoutPath, '<layout>{{{body}}}</layout>');
 
-      const render = hb.express({
-        viewsDir: [viewsA, viewsB]
-      });
+    const render = hb.express({
+      viewsDir: [viewsA, viewsB]
+    });
 
-      const html = await renderTemplate(render, indexPath, {
-        cache: true,
-        settings: {
-          views: [viewsA, viewsB]
-        }
-      });
+    const html = await renderTemplate(render, indexPath, {
+      cache: true,
+      settings: {
+        views: [viewsA, viewsB]
+      }
+    });
 
-      assert.equal(stripWs(html), '<layout>Hello</layout>');
-    } finally {
-      await fs.rm(tempRoot, { recursive: true, force: true });
-    }
+    assert.equal(stripWs(html), '<layout>Hello</layout>');
   });
 });
 

@@ -1,3 +1,17 @@
+import { mkdtempDisposable, realpath } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+export async function createTempDir(prefix) {
+  const root = await realpath(os.tmpdir())
+  return mkdtempDisposable(path.join(root, prefix))
+}
+
+export function callsForPath(method, filename) {
+  const resolved = path.resolve(filename)
+  return method.mock.calls.filter(call => path.resolve(call.arguments[0]) === resolved)
+}
+
 export const stripWs = (s) => s.replace(/\s+/g, '');
 
 export function createLocals(which, viewsDir, locals = {}) {

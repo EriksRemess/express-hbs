@@ -3,6 +3,7 @@ import { HandlebarsEnvironment } from '#handlebars/base';
 import { createNewLookupObject } from '#handlebars/internal/create-new-lookup-object';
 import { done, hasResolvers, resolve, resolverPendingEntriesKey } from '#lib/resolver';
 import { describe, it } from '#test/testkit';
+import { callsForPath, createTempDir } from '#test/helpers'
 import handlebars from '#handlebars';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
@@ -691,7 +692,7 @@ describe('lib helpers', () => {
     });
 
     it('discovers nested partials by literal extension and skips symlinks', async () => {
-      await using temp = await fs.mkdtempDisposable(path.join(os.tmpdir(), 'ehbs-discovery-'))
+      await using temp = await createTempDir('ehbs-discovery-')
       const root = path.join(temp.path, 'partials')
       const nested = path.join(root, 'nested')
       const elsewhere = path.join(temp.path, 'elsewhere')
@@ -712,80 +713,66 @@ describe('lib helpers', () => {
 
     it('cacheLayout returns promise without callback', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-'));
+      await using temp = await createTempDir('ehbs-layout-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'layout.hbs');
       await fs.writeFile(layoutFile, 'layout', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
-        const layouts = await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
-        assert.equal(layouts.length, 1);
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
+      const layouts = await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
+      assert.equal(layouts.length, 1);
     });
 
     it('cacheLayout keeps serving cached layouts even if the source file disappears', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-cache-'));
+      await using temp = await createTempDir('ehbs-layout-cache-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'layout.hbs');
 
       await fs.writeFile(layoutFile, 'layout', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        const firstLayouts = await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
-        assert.equal(firstLayouts[0]({}), 'layout');
+      const firstLayouts = await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
+      assert.equal(firstLayouts[0]({}), 'layout');
 
-        await fs.rm(layoutFile);
+      await fs.rm(layoutFile);
 
-        const secondLayouts = await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
-        assert.equal(secondLayouts[0]({}), 'layout');
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      const secondLayouts = await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
+      assert.equal(secondLayouts[0]({}), 'layout');
     });
 
-    it('cacheLayout only validates the filesystem before the first cached read', async () => {
+    it('cacheLayout only validates the filesystem before the first cached read', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-realpath-'));
+      await using temp = await createTempDir('ehbs-layout-realpath-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'layout.hbs');
-      const originalRealpath = fs.realpath;
-      let realpathCalls = 0;
 
       await fs.writeFile(layoutFile, 'layout', 'utf8');
 
-      fs.realpath = async (...args) => {
-        realpathCalls += 1;
-        return originalRealpath(...args);
-      };
+      const realpath = t.mock.method(fs, 'realpath')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
-        await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
+      await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
+      await hb.cacheLayout(path.join(tempRoot, 'layout'), true);
 
-        assert.equal(realpathCalls, 2);
-      } finally {
-        fs.realpath = originalRealpath;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(realpath.mock.callCount(), 2)
     });
 
     it('cacheLayout revalidates uncached symlinked layouts after the symlink target changes', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-symlink-'));
+      await using temp = await createTempDir('ehbs-layout-symlink-')
+      const tempRoot = temp.path
       const allowedRoot = path.join(tempRoot, 'allowed');
       const outsideRoot = path.join(tempRoot, 'outside');
       const safeFile = path.join(allowedRoot, 'safe.hbs');
@@ -798,30 +785,27 @@ describe('lib helpers', () => {
       await fs.writeFile(outsideFile, 'outside', 'utf8');
       await fs.symlink(safeFile, symlinkFile);
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: allowedRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: allowedRoot
+      });
 
-        const firstLayouts = await hb.cacheLayout(path.join(allowedRoot, 'link'), false);
-        assert.equal(firstLayouts[0]({}), 'safe');
+      const firstLayouts = await hb.cacheLayout(path.join(allowedRoot, 'link'), false);
+      assert.equal(firstLayouts[0]({}), 'safe');
 
-        await fs.rm(symlinkFile);
-        await fs.symlink(outsideFile, symlinkFile);
+      await fs.rm(symlinkFile);
+      await fs.symlink(outsideFile, symlinkFile);
 
-        await assert.rejects(
-          hb.cacheLayout(path.join(allowedRoot, 'link'), false),
-          /does not reside in/
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      await assert.rejects(
+        hb.cacheLayout(path.join(allowedRoot, 'link'), false),
+        /does not reside in/
+      );
     });
 
-    it('cacheLayout reads the layout path that passed symlink validation', async () => {
+    it('cacheLayout reads the layout path that passed symlink validation', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-symlink-race-'));
+      await using temp = await createTempDir('ehbs-layout-symlink-race-')
+      const tempRoot = temp.path
       const allowedRoot = path.join(tempRoot, 'allowed');
       const outsideRoot = path.join(tempRoot, 'outside');
       const safeFile = path.join(allowedRoot, 'safe.hbs');
@@ -836,7 +820,7 @@ describe('lib helpers', () => {
       await fs.writeFile(outsideFile, '<outside>{{{body}}}</outside>', 'utf8');
       await fs.symlink(safeFile, symlinkFile);
 
-      fs.realpath = async (...args) => {
+      t.mock.method(fs, 'realpath', async (...args) => {
         const resolved = await originalRealpath(...args);
         if (!swapped && path.resolve(args[0]) === symlinkFile) {
           swapped = true;
@@ -844,25 +828,22 @@ describe('lib helpers', () => {
           await fs.symlink(outsideFile, symlinkFile);
         }
         return resolved;
-      };
+      })
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: allowedRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: allowedRoot
+      });
 
-        const layouts = await hb.cacheLayout(path.join(allowedRoot, 'link'), false);
-        assert.equal(layouts[0]({ body: 'body' }), '<safe>body</safe>');
-      } finally {
-        fs.realpath = originalRealpath;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      const layouts = await hb.cacheLayout(path.join(allowedRoot, 'link'), false);
+      assert.equal(swapped, true)
+      assert.equal(layouts[0]({ body: 'body' }), '<safe>body</safe>');
     });
 
     it('cacheLayout does not reuse cached layouts across different allowed roots', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-root-scope-'));
+      await using temp = await createTempDir('ehbs-layout-root-scope-')
+      const tempRoot = temp.path
       const viewsA = path.join(tempRoot, 'viewsA');
       const viewsB = path.join(tempRoot, 'viewsB');
       const layoutFile = path.join(viewsA, 'layout.hbs');
@@ -871,34 +852,31 @@ describe('lib helpers', () => {
       await fs.mkdir(viewsB, { recursive: true });
       await fs.writeFile(layoutFile, '<layout>{{{body}}}</layout>', 'utf8');
 
-      try {
-        hb.express({ extname: '.hbs' });
+      hb.express({ extname: '.hbs' });
 
-        const firstLayouts = await hb._resolveLayoutTemplates(
-          path.join(viewsA, 'page.hbs'),
+      const firstLayouts = await hb._resolveLayoutTemplates(
+        path.join(viewsA, 'page.hbs'),
+        { declaredLayoutFile: undefined },
+        { cache: true, layout: layoutFile },
+        viewsA
+      );
+      assert.equal(firstLayouts.length, 1);
+
+      await assert.rejects(
+        hb._resolveLayoutTemplates(
+          path.join(viewsB, 'page.hbs'),
           { declaredLayoutFile: undefined },
           { cache: true, layout: layoutFile },
-          viewsA
-        );
-        assert.equal(firstLayouts.length, 1);
-
-        await assert.rejects(
-          hb._resolveLayoutTemplates(
-            path.join(viewsB, 'page.hbs'),
-            { declaredLayoutFile: undefined },
-            { cache: true, layout: layoutFile },
-            viewsB
-          ),
-          /does not reside in/
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+          viewsB
+        ),
+        /does not reside in/
+      );
     });
 
     it('cacheLayout avoids newline-delimited cache key collisions', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-key-collision-'));
+      await using temp = await createTempDir('ehbs-layout-key-collision-')
+      const tempRoot = temp.path
       const firstRoot = tempRoot;
       const secondRootPrefix = path.join(tempRoot, 'rootB.hbs');
       const firstLayoutFile = `${path.join(tempRoot, 'layout.hbs')}\n${secondRootPrefix}`;
@@ -910,284 +888,219 @@ describe('lib helpers', () => {
       await fs.writeFile(firstLayoutFile, 'first', 'utf8');
       await fs.writeFile(secondLayoutFile, 'second', 'utf8');
 
-      try {
-        hb.express({ extname: '.hbs' });
+      hb.express({ extname: '.hbs' });
 
-        const firstLayouts = await hb._cacheLayout(firstLayoutFile, true, firstRoot, firstRoot);
-        assert.equal(firstLayouts[0]({}), 'first');
+      const firstLayouts = await hb._cacheLayout(firstLayoutFile, true, firstRoot, firstRoot);
+      assert.equal(firstLayouts[0]({}), 'first');
 
-        await assert.rejects(
-          hb._cacheLayout(secondLayoutFile, true, secondRoot, secondRoot),
-          /does not reside in/
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      await assert.rejects(
+        hb._cacheLayout(secondLayoutFile, true, secondRoot, secondRoot),
+        /does not reside in/
+      );
     });
 
-    it('cacheLayout reuses the resolved restrictLayoutsTo root across layout files', async () => {
+    it('cacheLayout reuses the resolved restrictLayoutsTo root across layout files', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-root-realpath-'));
+      await using temp = await createTempDir('ehbs-layout-root-realpath-')
+      const tempRoot = temp.path
       const firstLayoutFile = path.join(tempRoot, 'first.hbs');
       const secondLayoutFile = path.join(tempRoot, 'second.hbs');
-      const originalRealpath = fs.realpath;
-      const rootPath = path.resolve(tempRoot);
-      let rootRealpathCalls = 0;
 
       await fs.writeFile(firstLayoutFile, 'first', 'utf8');
       await fs.writeFile(secondLayoutFile, 'second', 'utf8');
 
-      fs.realpath = async (...args) => {
-        if (path.resolve(args[0]) === rootPath) {
-          rootRealpathCalls += 1;
-        }
-        return originalRealpath(...args);
-      };
+      const realpath = t.mock.method(fs, 'realpath')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        await hb.cacheLayout(path.join(tempRoot, 'first'), false);
-        await hb.cacheLayout(path.join(tempRoot, 'second'), false);
+      await hb.cacheLayout(path.join(tempRoot, 'first'), false);
+      await hb.cacheLayout(path.join(tempRoot, 'second'), false);
 
-        assert.equal(rootRealpathCalls, 1);
-      } finally {
-        fs.realpath = originalRealpath;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(callsForPath(realpath, tempRoot).length, 1)
     });
 
-    it('reuses cached restrictLayoutsTo realpaths through ensureInRestrictLayoutsTo', async () => {
+    it('reuses cached restrictLayoutsTo realpaths through ensureInRestrictLayoutsTo', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-ensure-root-'));
+      await using temp = await createTempDir('ehbs-layout-ensure-root-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'layout.hbs');
-      const originalRealpath = fs.realpath;
-      const rootPath = path.resolve(tempRoot);
-      let rootRealpathCalls = 0;
 
       await fs.writeFile(layoutFile, 'layout', 'utf8');
 
-      fs.realpath = async (...args) => {
-        if (path.resolve(args[0]) === rootPath) {
-          rootRealpathCalls += 1;
-        }
-        return originalRealpath(...args);
-      };
+      const realpath = t.mock.method(fs, 'realpath')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        await hb._ensureInRestrictLayoutsTo(layoutFile);
-        hb.layoutRestrictionRootRealpaths = new Map();
-        await hb._ensureLayoutWithinRoot(layoutFile, tempRoot);
+      await hb._ensureInRestrictLayoutsTo(layoutFile);
+      hb.layoutRestrictionRootRealpaths = new Map();
+      await hb._ensureLayoutWithinRoot(layoutFile, tempRoot);
 
-        assert.equal(rootRealpathCalls, 1);
-      } finally {
-        fs.realpath = originalRealpath;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(callsForPath(realpath, tempRoot).length, 1)
     });
 
     it('cacheLayout callback returns success and errors', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-cb-'));
+      await using temp = await createTempDir('ehbs-layout-cb-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'layout.hbs');
       await fs.writeFile(layoutFile, 'layout', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        await new Promise((resolve, reject) => {
-          hb.cacheLayout(path.join(tempRoot, 'layout'), true, (err, layouts) => {
-            if (err) {
-              reject(err);
-              return;
-            }
-            assert.equal(Array.isArray(layouts), true);
-            assert.equal(layouts.length, 1);
-            resolve();
-          });
+      await new Promise((resolve, reject) => {
+        hb.cacheLayout(path.join(tempRoot, 'layout'), true, (err, layouts) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          assert.equal(Array.isArray(layouts), true);
+          assert.equal(layouts.length, 1);
+          resolve();
         });
+      });
 
-        await new Promise((resolve) => {
-          hb.cacheLayout(path.join(os.tmpdir(), 'outside-layout'), true, (err, layouts) => {
-            assert(err);
-            assert.equal(layouts, null);
-            resolve();
-          });
+      await new Promise((resolve) => {
+        hb.cacheLayout(path.join(os.tmpdir(), 'outside-layout'), true, (err, layouts) => {
+          assert(err);
+          assert.equal(layouts, null);
+          resolve();
         });
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      });
     });
 
-    it('reuses cached declared layout parsing for cached templates', async () => {
+    it('reuses cached declared layout parsing for cached templates', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-declared-layout-'));
+      await using temp = await createTempDir('ehbs-declared-layout-')
+      const tempRoot = temp.path
       const templateFile = path.join(tempRoot, 'index.hbs');
       const layoutFile = path.join(tempRoot, 'layout.hbs');
-      const originalDeclaredLayoutFile = hb.declaredLayoutFile;
-      let declaredLayoutCalls = 0;
 
       await fs.writeFile(templateFile, '{{!< ./layout}}\nbody', 'utf8');
       await fs.writeFile(layoutFile, '<layout>{{{body}}}</layout>', 'utf8');
 
-      hb.declaredLayoutFile = function(...args) {
-        if (args[1] === templateFile) {
-          declaredLayoutCalls += 1;
-        }
-        return originalDeclaredLayoutFile.apply(this, args);
-      };
+      const declaredLayoutFile = t.mock.method(hb, 'declaredLayoutFile')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: true, settings: { views: tempRoot } }),
-          '<layout>body</layout>'
-        );
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: true, settings: { views: tempRoot } }),
-          '<layout>body</layout>'
-        );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: true, settings: { views: tempRoot } }),
+        '<layout>body</layout>'
+      );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: true, settings: { views: tempRoot } }),
+        '<layout>body</layout>'
+      );
 
-        assert.equal(declaredLayoutCalls, 1);
-      } finally {
-        hb.declaredLayoutFile = originalDeclaredLayoutFile;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(declaredLayoutFile.mock.calls.filter(call => call.arguments[1] === templateFile).length, 1);
     });
 
-    it('rereads only changed layouts for uncached renders', async () => {
+    it('rereads only changed layouts for uncached renders', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-refresh-'));
+      await using temp = await createTempDir('ehbs-layout-refresh-')
+      const tempRoot = temp.path
       const templateFile = path.join(tempRoot, 'index.hbs');
       const layoutFile = path.join(tempRoot, 'layout.hbs');
-      const originalReadFile = fs.readFile;
-      const readCounts = new Map();
 
       await fs.writeFile(templateFile, '{{!< ./layout}}\nbody', 'utf8');
       await fs.writeFile(layoutFile, '<layout>v1 {{{body}}}</layout>', 'utf8');
 
-      fs.readFile = async function(filename, ...args) {
-        const resolved = path.resolve(filename);
-        readCounts.set(resolved, (readCounts.get(resolved) ?? 0) + 1);
-        return originalReadFile.call(this, filename, ...args);
-      };
+      const readFile = t.mock.method(fs, 'readFile')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
-          '<layout>v1 body</layout>'
-        );
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
-          '<layout>v1 body</layout>'
-        );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
+        '<layout>v1 body</layout>'
+      );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
+        '<layout>v1 body</layout>'
+      );
 
-        await delay(20)
-        await fs.writeFile(layoutFile, '<layout>v2 {{{body}}}</layout>', 'utf8');
+      await delay(20)
+      await fs.writeFile(layoutFile, '<layout>v2 {{{body}}}</layout>', 'utf8');
 
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
-          '<layout>v2 body</layout>'
-        );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
+        '<layout>v2 body</layout>'
+      );
 
-        assert.equal(readCounts.get(path.resolve(layoutFile)), 2);
-      } finally {
-        fs.readFile = originalReadFile;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(callsForPath(readFile, layoutFile).length, 2);
     });
 
-    it('rereads only changed templates for uncached renders', async () => {
+    it('rereads only changed templates for uncached renders', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-template-refresh-'));
+      await using temp = await createTempDir('ehbs-template-refresh-')
+      const tempRoot = temp.path
       const templateFile = path.join(tempRoot, 'index.hbs');
-      const originalReadFile = fs.readFile;
-      const readCounts = new Map();
 
       await fs.writeFile(templateFile, 'v1', 'utf8');
 
-      fs.readFile = async function(filename, ...args) {
-        const resolved = path.resolve(filename);
-        readCounts.set(resolved, (readCounts.get(resolved) ?? 0) + 1);
-        return originalReadFile.call(this, filename, ...args);
-      };
+      const readFile = t.mock.method(fs, 'readFile')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
-          'v1'
-        );
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
-          'v1'
-        );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
+        'v1'
+      );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
+        'v1'
+      );
 
-        await delay(20)
-        await fs.writeFile(templateFile, 'v2', 'utf8');
+      await delay(20)
+      await fs.writeFile(templateFile, 'v2', 'utf8');
 
-        assert.equal(
-          await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
-          'v2'
-        );
+      assert.equal(
+        await hb._renderFile(templateFile, null, { cache: false, settings: { views: tempRoot } }),
+        'v2'
+      );
 
-        assert.equal(readCounts.get(path.resolve(templateFile)), 2);
-      } finally {
-        fs.readFile = originalReadFile;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(callsForPath(readFile, templateFile).length, 2);
     });
 
     it('detects uncached template changes when size and mtime are preserved', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-template-metadata-'));
+      await using temp = await createTempDir('ehbs-template-metadata-')
+      const tempRoot = temp.path
       const templateFile = path.join(tempRoot, 'index.hbs');
 
       await fs.writeFile(templateFile, 'v1', 'utf8');
 
-      try {
-        hb.express({ viewsDir: tempRoot });
-        const renderOptions = { cache: false, settings: { views: tempRoot } };
+      hb.express({ viewsDir: tempRoot });
+      const renderOptions = { cache: false, settings: { views: tempRoot } };
 
-        assert.equal(await hb._renderFile(templateFile, null, renderOptions), 'v1');
+      assert.equal(await hb._renderFile(templateFile, null, renderOptions), 'v1');
 
-        const originalStat = await fs.stat(templateFile);
-        await delay(20)
-        await fs.writeFile(templateFile, 'v2', 'utf8');
-        await fs.utimes(templateFile, originalStat.atimeMs / 1000, originalStat.mtimeMs / 1000);
+      const originalStat = await fs.stat(templateFile);
+      await delay(20)
+      await fs.writeFile(templateFile, 'v2', 'utf8');
+      await fs.utimes(templateFile, originalStat.atimeMs / 1000, originalStat.mtimeMs / 1000);
 
-        const changedStat = await fs.stat(templateFile);
-        assert.equal(changedStat.size, originalStat.size);
-        assert.equal(changedStat.mtimeMs, originalStat.mtimeMs);
-        assert.notEqual(changedStat.ctimeMs, originalStat.ctimeMs);
-        assert.equal(await hb._renderFile(templateFile, null, renderOptions), 'v2');
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      const changedStat = await fs.stat(templateFile);
+      assert.equal(changedStat.size, originalStat.size);
+      assert.equal(changedStat.mtimeMs, originalStat.mtimeMs);
+      assert.notEqual(changedStat.ctimeMs, originalStat.ctimeMs);
+      assert.equal(await hb._renderFile(templateFile, null, renderOptions), 'v2');
     });
 
     it('cachePartials callback returns error for missing directory', async () => {
@@ -1213,22 +1126,19 @@ describe('lib helpers', () => {
 
     it('skips non-template files in partial directories', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partials-'));
+      await using temp = await createTempDir('ehbs-partials-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
       await fs.mkdir(partialsDir, { recursive: true });
       await fs.writeFile(path.join(partialsDir, 'ok.hbs'), 'ok', 'utf8');
       await fs.writeFile(path.join(partialsDir, 'skip.txt'), 'skip', 'utf8');
 
-      try {
-        hb.express({
-          partialsDir,
-          extname: '.hbs'
-        });
-        await hb.cachePartials();
-        assert.equal(hb.partialsManifest.some((entry) => entry.fullPath.endsWith('.txt')), false);
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      hb.express({
+        partialsDir,
+        extname: '.hbs'
+      });
+      await hb.cachePartials();
+      assert.equal(hb.partialsManifest.some((entry) => entry.fullPath.endsWith('.txt')), false);
     });
 
     it('invalidates partial manifest caches', () => {
@@ -1248,31 +1158,29 @@ describe('lib helpers', () => {
 
     it('does not unregister user-overridden managed partials', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partial-override-'));
+      await using temp = await createTempDir('ehbs-partial-override-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
 
       await fs.mkdir(partialsDir, { recursive: true });
       await fs.writeFile(path.join(partialsDir, 'kept.hbs'), 'managed', 'utf8');
 
-      try {
-        hb.express({
-          partialsDir,
-          extname: '.hbs'
-        });
+      hb.express({
+        partialsDir,
+        extname: '.hbs'
+      });
 
-        await hb.cachePartials();
-        hb.handlebars.registerPartial('kept', 'manual');
-        hb.invalidatePartialsManifest();
+      await hb.cachePartials();
+      hb.handlebars.registerPartial('kept', 'manual');
+      hb.invalidatePartialsManifest();
 
-        assert.equal(hb.handlebars.compile('{{> kept}}')({}), 'manual');
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(hb.handlebars.compile('{{> kept}}')({}), 'manual');
     });
 
     it('refreshPartialsManifest rescans partial files during cached renders', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partial-refresh-manifest-'));
+      await using temp = await createTempDir('ehbs-partial-refresh-manifest-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
       const viewsDir = path.join(tempRoot, 'views');
       const renderOptions = { cache: true, settings: { views: viewsDir } };
@@ -1282,40 +1190,37 @@ describe('lib helpers', () => {
       await fs.mkdir(viewsDir, { recursive: true });
       await fs.writeFile(path.join(partialsDir, 'existing.hbs'), 'existing-v1', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          partialsDir,
-          viewsDir,
-          refreshPartialsManifest: true
-        });
+      hb.express({
+        extname: '.hbs',
+        partialsDir,
+        viewsDir,
+        refreshPartialsManifest: true
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'existing.hbs'), '{{> existing}}', renderOptions),
-          'existing-v1'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'existing.hbs'), '{{> existing}}', renderOptions),
+        'existing-v1'
+      );
 
-        await fs.writeFile(addedPartial, 'added-v1', 'utf8');
+      await fs.writeFile(addedPartial, 'added-v1', 'utf8');
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'added.hbs'), '{{> added}}', renderOptions),
-          'added-v1'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'added.hbs'), '{{> added}}', renderOptions),
+        'added-v1'
+      );
 
-        await fs.rm(addedPartial);
+      await fs.rm(addedPartial);
 
-        await assert.rejects(
-          hb._renderFile(path.join(viewsDir, 'added.hbs'), '{{> added}}', renderOptions),
-          /partial added could not be found/i
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      await assert.rejects(
+        hb._renderFile(path.join(viewsDir, 'added.hbs'), '{{> added}}', renderOptions),
+        /partial added could not be found/i
+      );
     });
 
     it('preserves later partial directory precedence when an earlier duplicate changes', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partial-precedence-'));
+      await using temp = await createTempDir('ehbs-partial-precedence-')
+      const tempRoot = temp.path
       const firstPartialsDir = path.join(tempRoot, 'first');
       const secondPartialsDir = path.join(tempRoot, 'second');
       const viewsDir = path.join(tempRoot, 'views');
@@ -1327,29 +1232,26 @@ describe('lib helpers', () => {
       await fs.writeFile(firstPartial, 'first', 'utf8');
       await fs.writeFile(path.join(secondPartialsDir, 'shared.hbs'), 'second', 'utf8');
 
-      try {
-        hb.express({
-          partialsDir: [firstPartialsDir, secondPartialsDir],
-          viewsDir
-        });
+      hb.express({
+        partialsDir: [firstPartialsDir, secondPartialsDir],
+        viewsDir
+      });
 
-        const renderOptions = { cache: false, settings: { views: viewsDir } };
-        const templateFile = path.join(viewsDir, 'inline.hbs');
+      const renderOptions = { cache: false, settings: { views: viewsDir } };
+      const templateFile = path.join(viewsDir, 'inline.hbs');
 
-        assert.equal(await hb._renderFile(templateFile, '{{> shared}}', renderOptions), 'second');
+      assert.equal(await hb._renderFile(templateFile, '{{> shared}}', renderOptions), 'second');
 
-        await delay(20)
-        await fs.writeFile(firstPartial, 'first-updated', 'utf8');
+      await delay(20)
+      await fs.writeFile(firstPartial, 'first-updated', 'utf8');
 
-        assert.equal(await hb._renderFile(templateFile, '{{> shared}}', renderOptions), 'second');
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(await hb._renderFile(templateFile, '{{> shared}}', renderOptions), 'second');
     });
 
     it('defers partial compilation until a partial is actually rendered', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-lazy-partials-'));
+      await using temp = await createTempDir('ehbs-lazy-partials-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
       const viewsDir = path.join(tempRoot, 'views');
       let partialCompileCount = 0;
@@ -1359,96 +1261,83 @@ describe('lib helpers', () => {
       await fs.writeFile(path.join(partialsDir, 'used.hbs'), 'used', 'utf8');
       await fs.writeFile(path.join(partialsDir, 'unused.hbs'), 'unused', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          partialsDir,
-          viewsDir,
-          onCompile(instance, source, filename) {
-            if (filename?.startsWith(partialsDir)) {
-              partialCompileCount += 1;
-            }
-
-            return instance.handlebars.compile(source);
+      hb.express({
+        extname: '.hbs',
+        partialsDir,
+        viewsDir,
+        onCompile(instance, source, filename) {
+          if (filename?.startsWith(partialsDir)) {
+            partialCompileCount += 1;
           }
-        });
 
-        await hb.cachePartials();
-        assert.equal(partialCompileCount, 0);
+          return instance.handlebars.compile(source);
+        }
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: true, settings: { views: viewsDir } }),
-          'used'
-        );
-        assert.equal(partialCompileCount, 1);
+      await hb.cachePartials();
+      assert.equal(partialCompileCount, 0);
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: true, settings: { views: viewsDir } }),
-          'used'
-        );
-        assert.equal(partialCompileCount, 1);
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: true, settings: { views: viewsDir } }),
+        'used'
+      );
+      assert.equal(partialCompileCount, 1);
+
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: true, settings: { views: viewsDir } }),
+        'used'
+      );
+      assert.equal(partialCompileCount, 1);
     });
 
-    it('rereads only changed partial sources for uncached renders', async () => {
+    it('rereads only changed partial sources for uncached renders', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partial-refresh-'));
+      await using temp = await createTempDir('ehbs-partial-refresh-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
       const viewsDir = path.join(tempRoot, 'views');
       const usedPartialFile = path.join(partialsDir, 'used.hbs');
       const unusedPartialFile = path.join(partialsDir, 'unused.hbs');
-      const originalReadFile = fs.readFile;
-      const readCounts = new Map();
 
       await fs.mkdir(partialsDir, { recursive: true });
       await fs.mkdir(viewsDir, { recursive: true });
       await fs.writeFile(usedPartialFile, 'used-v1', 'utf8');
       await fs.writeFile(unusedPartialFile, 'unused-v1', 'utf8');
 
-      fs.readFile = async function(filename, ...args) {
-        const resolved = path.resolve(filename);
-        readCounts.set(resolved, (readCounts.get(resolved) ?? 0) + 1);
-        return originalReadFile.call(this, filename, ...args);
-      };
+      const readFile = t.mock.method(fs, 'readFile')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          partialsDir,
-          viewsDir
-        });
+      hb.express({
+        extname: '.hbs',
+        partialsDir,
+        viewsDir
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: false, settings: { views: viewsDir } }),
-          'used-v1'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: false, settings: { views: viewsDir } }),
+        'used-v1'
+      );
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: false, settings: { views: viewsDir } }),
-          'used-v1'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: false, settings: { views: viewsDir } }),
+        'used-v1'
+      );
 
-        await delay(20)
-        await fs.writeFile(usedPartialFile, 'used-v2', 'utf8');
+      await delay(20)
+      await fs.writeFile(usedPartialFile, 'used-v2', 'utf8');
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: false, settings: { views: viewsDir } }),
-          'used-v2'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> used}}', { cache: false, settings: { views: viewsDir } }),
+        'used-v2'
+      );
 
-        assert.equal(readCounts.get(path.resolve(usedPartialFile)), 2);
-        assert.equal(readCounts.get(path.resolve(unusedPartialFile)), 1);
-      } finally {
-        fs.readFile = originalReadFile;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(callsForPath(readFile, usedPartialFile).length, 2);
+      assert.equal(callsForPath(readFile, unusedPartialFile).length, 1);
     });
 
     it('removes stale managed partials when the manifest is invalidated', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partial-delete-'));
+      await using temp = await createTempDir('ehbs-partial-delete-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
       const viewsDir = path.join(tempRoot, 'views');
       const partialFile = path.join(partialsDir, 'gone.hbs');
@@ -1457,33 +1346,30 @@ describe('lib helpers', () => {
       await fs.mkdir(viewsDir, { recursive: true });
       await fs.writeFile(partialFile, 'gone-v1', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          partialsDir,
-          viewsDir
-        });
+      hb.express({
+        extname: '.hbs',
+        partialsDir,
+        viewsDir
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> gone}}', { cache: false, settings: { views: viewsDir } }),
-          'gone-v1'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> gone}}', { cache: false, settings: { views: viewsDir } }),
+        'gone-v1'
+      );
 
-        await fs.rm(partialFile);
-        hb.invalidatePartialsManifest();
+      await fs.rm(partialFile);
+      hb.invalidatePartialsManifest();
 
-        await assert.rejects(
-          hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> gone}}', { cache: false, settings: { views: viewsDir } }),
-          /partial gone could not be found/i
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      await assert.rejects(
+        hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> gone}}', { cache: false, settings: { views: viewsDir } }),
+        /partial gone could not be found/i
+      );
     });
 
     it('removes managed partials when reconfiguring the same instance', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-partial-reconfigure-'));
+      await using temp = await createTempDir('ehbs-partial-reconfigure-')
+      const tempRoot = temp.path
       const oldPartialsDir = path.join(tempRoot, 'old');
       const newPartialsDir = path.join(tempRoot, 'new');
       const viewsDir = path.join(tempRoot, 'views');
@@ -1493,31 +1379,27 @@ describe('lib helpers', () => {
       await fs.mkdir(viewsDir, { recursive: true });
       await fs.writeFile(path.join(oldPartialsDir, 'old.hbs'), 'old-partial', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          partialsDir: oldPartialsDir,
-          viewsDir
-        });
+      hb.express({
+        extname: '.hbs',
+        partialsDir: oldPartialsDir,
+        viewsDir
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> old}}', { cache: false, settings: { views: viewsDir } }),
-          'old-partial'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> old}}', { cache: false, settings: { views: viewsDir } }),
+        'old-partial'
+      );
 
-        hb.express({
-          extname: '.hbs',
-          partialsDir: newPartialsDir,
-          viewsDir
-        });
+      hb.express({
+        extname: '.hbs',
+        partialsDir: newPartialsDir,
+        viewsDir
+      });
 
-        await assert.rejects(
-          hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> old}}', { cache: false, settings: { views: viewsDir } }),
-          /partial old could not be found/i
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      await assert.rejects(
+        hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> old}}', { cache: false, settings: { views: viewsDir } }),
+        /partial old could not be found/i
+      );
     });
 
     it('accepts external handlebars in express options', () => {
@@ -1557,31 +1439,28 @@ describe('lib helpers', () => {
 
     it('loadDefaultLayout callback works', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-default-layout-'));
+      await using temp = await createTempDir('ehbs-default-layout-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'default.hbs');
       await fs.writeFile(layoutFile, '{{{body}}}', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          defaultLayout: path.join(tempRoot, 'default'),
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        defaultLayout: path.join(tempRoot, 'default'),
+        restrictLayoutsTo: tempRoot
+      });
 
-        await new Promise((resolve, reject) => {
-          hb.loadDefaultLayout(true, (err, templates) => {
-            if (err) {
-              reject(err);
-              return;
-            }
-            assert.equal(Array.isArray(templates), true);
-            assert.equal(templates.length, 1);
-            resolve();
-          });
+      await new Promise((resolve, reject) => {
+        hb.loadDefaultLayout(true, (err, templates) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          assert.equal(Array.isArray(templates), true);
+          assert.equal(templates.length, 1);
+          resolve();
         });
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      });
     });
 
     it('loadDefaultLayout supports promise mode and callback errors', async () => {
@@ -1606,141 +1485,111 @@ describe('lib helpers', () => {
       });
     });
 
-    it('reuses cached default layout templates in promise mode', async () => {
+    it('reuses cached default layout templates in promise mode', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-default-layout-cache-'));
+      await using temp = await createTempDir('ehbs-default-layout-cache-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'default.hbs');
-      const originalCacheLayout = hb._cacheLayout;
-      let cacheLayoutCalls = 0;
 
       await fs.writeFile(layoutFile, '{{{body}}}', 'utf8');
 
-      hb._cacheLayout = async function(...args) {
-        cacheLayoutCalls += 1;
-        return originalCacheLayout.apply(this, args);
-      };
+      const cacheLayout = t.mock.method(hb, '_cacheLayout')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          defaultLayout: path.join(tempRoot, 'default'),
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        defaultLayout: path.join(tempRoot, 'default'),
+        restrictLayoutsTo: tempRoot
+      });
 
-        const first = await hb._loadDefaultLayout(true, tempRoot);
-        const second = await hb._loadDefaultLayout(true, tempRoot);
+      const first = await hb._loadDefaultLayout(true, tempRoot);
+      const second = await hb._loadDefaultLayout(true, tempRoot);
 
-        assert.equal(first.length, 1);
-        assert.equal(second, hb.defaultLayoutTemplates);
-        assert.equal(cacheLayoutCalls, 1);
-      } finally {
-        hb._cacheLayout = originalCacheLayout;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(first.length, 1);
+      assert.equal(second, hb.defaultLayoutTemplates);
+      assert.equal(cacheLayout.mock.callCount(), 1);
     });
 
     it('does not seed the production default layout cache from an uncached render', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-default-layout-mode-'));
+      await using temp = await createTempDir('ehbs-default-layout-mode-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'default.hbs');
 
       await fs.writeFile(layoutFile, 'v1 {{{body}}}', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          defaultLayout: path.join(tempRoot, 'default'),
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        defaultLayout: path.join(tempRoot, 'default'),
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(tempRoot, 'inline.hbs'), 'page', {
-            cache: false,
-            settings: { views: tempRoot }
-          }),
-          'v1 page'
-        );
+      assert.equal(
+        await hb._renderFile(path.join(tempRoot, 'inline.hbs'), 'page', {
+          cache: false,
+          settings: { views: tempRoot }
+        }),
+        'v1 page'
+      );
 
-        await fs.writeFile(layoutFile, 'v2 {{{body}}}', 'utf8');
+      await fs.writeFile(layoutFile, 'v2 {{{body}}}', 'utf8');
 
-        assert.equal(
-          await hb._renderFile(path.join(tempRoot, 'inline.hbs'), 'page', {
-            cache: true,
-            settings: { views: tempRoot }
-          }),
-          'v2 page'
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(
+        await hb._renderFile(path.join(tempRoot, 'inline.hbs'), 'page', {
+          cache: true,
+          settings: { views: tempRoot }
+        }),
+        'v2 page'
+      );
     });
 
-    it('does not load the default layout when render options disable layouts', async () => {
+    it('does not load the default layout when render options disable layouts', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-default-layout-skip-'));
+      await using temp = await createTempDir('ehbs-default-layout-skip-')
+      const tempRoot = temp.path
       const defaultLayoutFile = path.join(tempRoot, 'default.hbs');
-      const originalLoadDefaultLayout = hb._loadDefaultLayout;
-      let loadDefaultLayoutCalls = 0;
 
       await fs.writeFile(defaultLayoutFile, '<layout>{{{body}}}</layout>', 'utf8');
 
-      hb._loadDefaultLayout = async function(...args) {
-        loadDefaultLayoutCalls += 1;
-        return originalLoadDefaultLayout.apply(this, args);
-      };
+      const loadDefaultLayout = t.mock.method(hb, '_loadDefaultLayout')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          defaultLayout: path.join(tempRoot, 'default'),
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        defaultLayout: path.join(tempRoot, 'default'),
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(tempRoot, 'inline.hbs'), 'body', {
-            cache: true,
-            layout: null,
-            settings: { views: tempRoot }
-          }),
-          'body'
-        );
-        assert.equal(loadDefaultLayoutCalls, 0);
-      } finally {
-        hb._loadDefaultLayout = originalLoadDefaultLayout;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(
+        await hb._renderFile(path.join(tempRoot, 'inline.hbs'), 'body', {
+          cache: true,
+          layout: null,
+          settings: { views: tempRoot }
+        }),
+        'body'
+      );
+      assert.equal(loadDefaultLayout.mock.callCount(), 0);
     });
 
-    it('does not resolve declarative layouts when render options disable layouts', async () => {
+    it('does not resolve declarative layouts when render options disable layouts', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-declared-layout-skip-'));
-      const originalCacheLayout = hb._cacheLayout;
-      let cacheLayoutCalls = 0;
+      await using temp = await createTempDir('ehbs-declared-layout-skip-')
+      const tempRoot = temp.path
 
-      hb._cacheLayout = async function(...args) {
-        cacheLayoutCalls += 1;
-        return originalCacheLayout.apply(this, args);
-      };
+      const cacheLayout = t.mock.method(hb, '_cacheLayout')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(tempRoot, 'inline.hbs'), '{{!< ./layout}}\nbody', {
-            cache: true,
-            layout: false,
-            settings: { views: tempRoot }
-          }),
-          'body'
-        );
-        assert.equal(cacheLayoutCalls, 0);
-      } finally {
-        hb._cacheLayout = originalCacheLayout;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(
+        await hb._renderFile(path.join(tempRoot, 'inline.hbs'), '{{!< ./layout}}\nbody', {
+          cache: true,
+          layout: false,
+          settings: { views: tempRoot }
+        }),
+        'body'
+      );
+      assert.equal(cacheLayout.mock.callCount(), 0);
     });
 
     it('cachePartials callback returns success result', async () => {
@@ -1982,84 +1831,59 @@ describe('lib helpers', () => {
       );
     });
 
-    it('passes render signals through template reads', async () => {
+    it('passes render signals through template reads', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-render-signal-'));
+      await using temp = await createTempDir('ehbs-render-signal-')
+      const tempRoot = temp.path
       const templateFile = path.join(tempRoot, 'index.hbs');
       const controller = new AbortController();
-      const originalReadFile = fs.readFile;
-      let seenSignal;
 
       await fs.writeFile(templateFile, 'ok', 'utf8');
 
-      fs.readFile = async function(filename, options) {
-        seenSignal = options.signal;
-        return originalReadFile.call(this, filename, options);
-      };
+      const readFile = t.mock.method(fs, 'readFile')
 
-      try {
-        hb.express({});
-        assert.equal(
-          await hb._renderFile(templateFile, null, { signal: controller.signal }),
-          'ok'
-        );
-        assert.equal(seenSignal, controller.signal);
-      } finally {
-        fs.readFile = originalReadFile;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      hb.express({});
+      assert.equal(
+        await hb._renderFile(templateFile, null, { signal: controller.signal }),
+        'ok'
+      );
+      assert.equal(callsForPath(readFile, templateFile).at(-1)?.arguments[1]?.signal, controller.signal)
     });
 
-    it('passes render signals through layout and partial reads', async () => {
+    it('passes render signals through layout and partial reads', async t => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-render-signal-assets-'));
+      await using temp = await createTempDir('ehbs-render-signal-assets-')
+      const tempRoot = temp.path
       const partialsDir = path.join(tempRoot, 'partials');
       const viewsDir = path.join(tempRoot, 'views');
       const layoutFile = path.join(tempRoot, 'layout.hbs');
       const partialFile = path.join(partialsDir, 'piece.hbs');
       const controller = new AbortController();
-      const originalReadFile = fs.readFile;
-      let layoutSignal;
-      let partialSignal;
 
       await fs.mkdir(partialsDir, { recursive: true });
       await fs.mkdir(viewsDir, { recursive: true });
       await fs.writeFile(layoutFile, '<layout>{{{body}}}</layout>', 'utf8');
       await fs.writeFile(partialFile, 'piece', 'utf8');
 
-      fs.readFile = async function(filename, options) {
-        const resolved = path.resolve(filename);
-        if (resolved === path.resolve(layoutFile)) {
-          layoutSignal = options.signal;
-        }
-        if (resolved === path.resolve(partialFile)) {
-          partialSignal = options.signal;
-        }
-        return originalReadFile.call(this, filename, options);
-      };
+      const readFile = t.mock.method(fs, 'readFile')
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          defaultLayout: layoutFile,
-          partialsDir,
-          viewsDir,
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        defaultLayout: layoutFile,
+        partialsDir,
+        viewsDir,
+        restrictLayoutsTo: tempRoot
+      });
 
-        assert.equal(
-          await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> piece}}', {
-            signal: controller.signal,
-            settings: { views: viewsDir }
-          }),
-          '<layout>piece</layout>'
-        );
-        assert.equal(layoutSignal, controller.signal);
-        assert.equal(partialSignal, controller.signal);
-      } finally {
-        fs.readFile = originalReadFile;
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      assert.equal(
+        await hb._renderFile(path.join(viewsDir, 'inline.hbs'), '{{> piece}}', {
+          signal: controller.signal,
+          settings: { views: viewsDir }
+        }),
+        '<layout>piece</layout>'
+      );
+      assert.equal(callsForPath(readFile, layoutFile).at(-1)?.arguments[1]?.signal, controller.signal)
+      assert.equal(callsForPath(readFile, partialFile).at(-1)?.arguments[1]?.signal, controller.signal)
     });
 
     it('reports a clear safe-root error for options.layout without viewsDir', async () => {
@@ -2074,24 +1898,21 @@ describe('lib helpers', () => {
 
     it('rejects circular layout chains', async () => {
       const hb = hbs.create();
-      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'ehbs-layout-cycle-'));
+      await using temp = await createTempDir('ehbs-layout-cycle-')
+      const tempRoot = temp.path
       const layoutFile = path.join(tempRoot, 'layout.hbs');
 
       await fs.writeFile(layoutFile, '{{!< ./layout}}\n{{{body}}}', 'utf8');
 
-      try {
-        hb.express({
-          extname: '.hbs',
-          restrictLayoutsTo: tempRoot
-        });
+      hb.express({
+        extname: '.hbs',
+        restrictLayoutsTo: tempRoot
+      });
 
-        await assert.rejects(
-          hb.cacheLayout(path.join(tempRoot, 'layout'), false),
-          /circular layout dependency/i
-        );
-      } finally {
-        await fs.rm(tempRoot, { recursive: true, force: true });
-      }
+      await assert.rejects(
+        hb.cacheLayout(path.join(tempRoot, 'layout'), false),
+        /circular layout dependency/i
+      );
     });
 
     it('ignores untracked async placeholder lookalikes during resolution', async () => {

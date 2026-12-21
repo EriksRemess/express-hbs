@@ -4,7 +4,7 @@ Express handlebars template engine with multiple layouts, blocks and cached part
 
 ## Fork Notice
 
-This project is an update of the original `express-hbs`, focused on Node.js 26.13.1+ and Express 5 compatibility.
+This project is an update of the original `express-hbs`, focused on Node.js 26.15.1+ and Express 5 compatibility.
 
 - Original project: https://github.com/TryGhost/express-hbs
 - Fork (this project): https://github.com/EriksRemess/express-hbs
@@ -14,7 +14,7 @@ All credit for the engine design and original implementation goes to the origina
 
 ## Requirements
 
-- Node.js 26.13.1 or newer.
+- Node.js 26.15.1 or newer.
 - Express 5.
 
 ## v2.0.0

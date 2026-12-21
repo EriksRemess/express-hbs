@@ -10,6 +10,9 @@
     "compiler:cold": "BENCH_SCENARIO=compiler-cold node compare-with-original.js",
     "parser": "node parser.js"
   },
+  "engines": {
+    "node": ">=26.15.1"
+  },
   "dependencies": {
     "handlebars": "^4.7.9",
     "tryghost-express-hbs": "npm:express-hbs@^2.5.0"
