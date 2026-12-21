@@ -50,6 +50,46 @@ function createComparisonRuntime(base) {
 }
 
 describe('compiler internals', () => {
+  it('preserves declared block parameter counts inside otherwise identical programs', () => {
+    const hb = handlebars.create()
+    hb.registerHelper('arity', options => options.fn.blockParams)
+    const source = '{{#if ok}}{{#arity as |a|}}x{{/arity}}{{/if}}|' +
+      '{{#if ok}}{{#arity as |a b|}}x{{/arity}}{{/if}}'
+    const spec = Function(`return (${hb.precompile(source)})`)()
+    for (const render of [hb.compile(source), hb.template(spec)]) {
+      assert.equal(render({ ok: true }), '1|2')
+    }
+  })
+
+  it('retains the source location of each repeated block in a supplied AST', () => {
+    const hb = handlebars.create()
+    hb.registerHelper('line', options => options.loc.start.line)
+    const source = '{{#if first}}{{line}}{{/if}}\n{{#if second}}{{line}}{{/if}}'
+    const spec = Function(`return (${hb.precompile(upstreamHandlebars.parse(source))})`)()
+    for (const render of [hb.compile(upstreamHandlebars.parse(source)), hb.template(spec)]) {
+      assert.equal(render({ first: true, second: true }), '1\n2')
+    }
+  })
+
+  it('distinguishes nested programs with colliding signatures', () => {
+    const hb = handlebars.create()
+    hb.registerHelper('echo', value => value)
+    // Aa and BB have the same polynomial hash. Cross the child program index threshold.
+    const labels = Array.from({ length: 16 }, (_, n) =>
+      Array.from({ length: 4 }, (_, i) => n & 1 << i ? 'Aa' : 'BB').join('')
+    )
+    labels.push(labels[0])
+    const source = labels.map(label =>
+      `{{#if ok}}{{#with item}}{{echo "${label}"}}{{/with}}{{/if}}`
+    ).join('/')
+    const options = { knownHelpersOnly: true, knownHelpers: { echo: true } }
+    const spec = Function(`return (${hb.precompile(source, options)})`)()
+    for (const render of [hb.compile(source, options), hb.template(spec)]) {
+      assert.equal(render({ ok: true, item: {} }), labels.join('/'))
+    }
+    assert.deepEqual(options.knownHelpers, { echo: true })
+  })
+
   it('emits __proto__ hash keys as own properties without changing prototypes', () => {
     const hb = handlebars.create();
     const value = { injected: true, includeZero: true };
@@ -701,10 +741,11 @@ describe('compiler internals', () => {
       (_, index) => `{{#if item${index}}}U${index}{{/if}}`
     ).join('');
     const source = uniqueBlocks + '{{#if a}}same{{/if}}{{#if b}}same{{/if}}';
-    const spec = precompile(source);
-    const childProgramCount = spec.match(/"\d+":function/g)?.length ?? 0;
-
-    assert.equal(childProgramCount, 11);
+    for (const input of [source, upstreamHandlebars.parse(source)]) {
+      const spec = precompile(input)
+      const childProgramCount = spec.match(/"\d+":function/g)?.length ?? 0
+      assert.equal(childProgramCount, 11)
+    }
 
     const hb = handlebars.create();
     assert.equal(

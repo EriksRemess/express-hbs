@@ -398,6 +398,40 @@ describe('handlebars unit internals', () => {
     }
   })
 
+  it('restores block scope after reentrant renders and setup changes', () => {
+    const hb = handlebars.create()
+    for (const data of [true, false]) {
+      const render = hb.compile('{{#each rows}}{{#if ok}}{{inner}}{{/if}}{{who}}{{/each}}', { data })
+      const context = { rows: [{ ok: true }, { ok: false }] }
+      const nested = { helpers: { who: () => 'B', inner: () => 'x' } }
+      const outer = {
+        who: () => 'A',
+        inner() {
+          const result = render(context, nested)
+          render._setup(nested)
+          return result
+        }
+      }
+      assert.equal(render(context, { helpers: outer }), 'xBBAA')
+    }
+  })
+
+  it('retains the helper scope of a child captured while setup is in progress', () => {
+    const render = handlebars.create().compile('{{#if ok}}{{who}}{{/if}}')
+    render._setup({ helpers: { who: () => 'first' } })
+    let child
+    render._setup({
+      helpers: {
+        get who() {
+          child = render._child(0, {})
+          return () => 'second'
+        }
+      }
+    })
+    assert.equal(child({}), 'first')
+    assert.equal(render._child(0, {})({}), 'second')
+  })
+
   it('preserves decorated block metadata and execution across renders', () => {
     const hb = handlebars.create()
     hb.registerDecorator('tag', (fn, props, _container, options) => {

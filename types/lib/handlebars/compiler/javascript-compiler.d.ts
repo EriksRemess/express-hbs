@@ -142,13 +142,13 @@ declare class JavaScriptCompiler {
     /**
      * Returns a previously compiled child program with an equivalent environment, if present.
      *
-     * @param {{ equals(environment: unknown): boolean, getSignature?: () => string, signature?: string }} child
+     * @param {{ equals(environment: unknown): boolean, getSignature?: () => number | string, signature?: number | string }} child
      * @returns {unknown}
      */
     matchExistingProgram(child: {
         equals(environment: unknown): boolean;
-        getSignature?: () => string;
-        signature?: string;
+        getSignature?: () => number | string;
+        signature?: number | string;
     }): unknown;
     /**
      * Returns a matching child program without using the signature index.
@@ -162,28 +162,29 @@ declare class JavaScriptCompiler {
     /**
      * Adds a compiled child program to the signature index used by matchExistingProgram().
      *
-     * @param {{ getSignature?: () => string, signature?: string }} child
+     * @param {{ getSignature?: () => number | string, signature?: number | string }} child
      * @param {number} index
      * @returns {void}
      */
     indexCompiledProgram(child: {
-        getSignature?: () => string;
-        signature?: string;
+        getSignature?: () => number | string;
+        signature?: number | string;
     }, index: number): void;
     /**
      * Builds or returns the index of previously compiled child programs by signature.
      *
-     * @returns {Map<string, number[]>}
+     * @returns {Map<number | string, number[]>}
      */
-    getProgramSignatureIndex(): Map<string, number[]>;
+    getProgramSignatureIndex(): Map<number | string, number[]>;
     /**
-     * @param {{ getSignature?: () => string, signature?: string }} environment
-     * @returns {string | undefined}
+     * @template {number | string} T
+     * @param {{ getSignature?: () => T, signature?: T }} environment
+     * @returns {T | undefined}
      */
-    getCompiledProgramSignature(environment: {
-        getSignature?: () => string;
-        signature?: string;
-    }): string | undefined;
+    getCompiledProgramSignature<T extends number | string>(environment: {
+        getSignature?: () => T;
+        signature?: T;
+    }): T | undefined;
     /**
      * Builds the runtime expression that loads a compiled child program.
      *

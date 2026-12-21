@@ -548,13 +548,14 @@ declare class ExpressHbs {
      * @param {Record<string, unknown>} replacements
      * @param {string[]} nestedValueKeys
      * @param {Record<string, string>} escapedIds
-     * @param {{ pending: Map<string, { text: string, escapeAfter?: boolean }>, poll: () => boolean }} [state]
+     * @param {{ pending: Map<string, { text: string, escapeAfter?: boolean, escapeHtml?: boolean }>, poll: () => boolean }} [state]
      * @returns {string[]}
      */
     _resolveNestedAsyncReplacements(values: Record<string, unknown>, replacements: Record<string, unknown>, nestedValueKeys: string[], escapedIds: Record<string, string>, state?: {
         pending: Map<string, {
             text: string;
             escapeAfter?: boolean;
+            escapeHtml?: boolean;
         }>;
         poll: () => boolean;
     }): string[];

@@ -5,6 +5,7 @@ import { request } from '#test/http';
 import { describe, it } from '#test/testkit';
 import assert from 'node:assert';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
+import upstreamHandlebars from 'handlebars'
 
 async function makeUserRequest(app, user) {
   const res = await request(app, '/', {
@@ -136,6 +137,43 @@ describe('async', () => {
       '[[&amp;lt;&amp;amp;]]|[[&amp;amp;lt;&amp;amp;amp;]]')
   })
 
+  it('keeps raw and escaped string substitutions separate across shared dependencies', async () => {
+    const hb = hbs.create()
+    hb.express()
+    hb.registerAsyncHelper('leaf', async () => '<$&>')
+    hb.registerAsyncHelper('pair', async value => value + '/' + hb.Utils.escapeExpression(value))
+    const source = '{{{pair (leaf)}}}|{{pair (leaf)}}'
+    assert.equal(await hb._renderFile('pair.hbs', source, {}),
+      '<$&>/&lt;$&amp;&gt;|&lt;$&amp;&gt;/&amp;lt;$&amp;amp;&amp;gt;')
+  })
+
+  it('resolves a proxied Map that forwards its methods', async () => {
+    const hb = hbs.create()
+    const id = '__aSyNcId__<_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__'
+    const cache = new Proxy(new Map([[id, Promise.resolve('<value>')]]), {
+      get(target, key, receiver) {
+        const value = target[key]
+        return typeof value === 'function' ? value.bind(target) : Reflect.get(target, key, receiver)
+      }
+    })
+    assert.equal(await hb._resolveAsyncHtml(cache, hb.Utils.escapeExpression(id)), '&lt;value&gt;')
+  })
+
+  it('uses the supplied escape function for async HTML wrappers on the first read', async () => {
+    const hb = hbs.create()
+    const external = hb.handlebars.create()
+    const escape = external.Utils.escapeExpression
+    external.Utils = {
+      get escapeExpression() {
+        Object.defineProperty(this, 'escapeExpression', { value: escape })
+        return value => 'custom:' + escape(value)
+      }
+    }
+    hb.express({ handlebars: external })
+    hb.registerAsyncHelper('item', async () => new external.SafeString('<b>item</b>'))
+    assert.equal(await hb._renderFile('item.hbs', '{{item}}', {}), 'custom:<b>item</b>')
+  })
+
   it('resolves an ID assembled from fragments when its helper arrives in a later batch', async () => {
     const hb = hbs.create()
     const outer = '__aSyNcId__<_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__'
@@ -170,6 +208,72 @@ describe('async', () => {
     hb.registerAsyncHelper('wrap', async value => '[' + value + ']')
     assert.equal(await hb._renderFile('late.hbs', '{{wrap (value)}}', {}), '[&lt;late&gt;]')
     assert.equal(conversions, 2)
+  })
+
+  it('resolves array elements before escaping the complete helper result', async () => {
+    for (const options of [{}, { handlebars: upstreamHandlebars.create() }]) {
+      const hb = hbs.create()
+      hb.express(options)
+      hb.registerAsyncHelper('leaf', async () => '<&')
+      hb.registerAsyncHelper('list', async value => ['<', value, hb.Utils.escapeExpression(value)])
+      const source = '{{{list (leaf)}}}|{{list (leaf)}}'
+      assert.equal(await hb._renderFile('list.hbs', source, {}),
+        '<,<&,&lt;&amp;|&lt;,&lt;&amp;,&amp;lt;&amp;amp;')
+    }
+  })
+
+  it('passes the original object to a custom escape function shared by both aliases', async () => {
+    const hb = hbs.create()
+    const external = hb.handlebars.create()
+    const escape = external.Utils.escapeExpression
+    external.escapeExpression = value => escape(value?.formatted ?? value)
+    external.Utils = { escapeExpression: external.escapeExpression }
+    hb.express({ handlebars: external })
+    hb.registerAsyncHelper('item', async () => ({ formatted: '<item>' }))
+    assert.equal(await hb._renderFile('item.hbs', '{{item}}', {}), '&lt;item&gt;')
+  })
+
+  it('ignores inherited flags when resolving nested async values', async () => {
+    const hb = hbs.create()
+    const outer = '__aSyNcId__<_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__'
+    const inner = '__aSyNcId__<_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb__'
+    const cache = {
+      [outer]: Promise.resolve('[' + inner + ']'),
+      [inner]: Promise.resolve('<v>')
+    }
+    for (const key of ['escapeHtml', 'escapeAfter', 'exit']) {
+      Object.defineProperty(Object.prototype, key, { configurable: true, value: true })
+      try {
+        assert.equal(await hb._resolveAsyncHtml(cache, outer + '|' + hb.Utils.escapeExpression(outer)),
+          '[<v>]|[&lt;v&gt;]')
+      } finally {
+        delete Object.prototype[key]
+      }
+    }
+  })
+
+  it('drains helpers started while converting a top-level raw value', async () => {
+    const hb = hbs.create()
+    hb.express()
+    hb.registerAsyncHelper('late', async () => '<late>')
+    hb.registerAsyncHelper('fail', async () => {
+      throw new Error('late failure')
+    })
+    const late = hb.compile('{{{late}}}')
+    const fail = hb.compile('{{fail}}')
+    hb.registerAsyncHelper('value', function(reject, options, cb) {
+      let conversions = 0
+      cb({
+        toString() {
+          if (++conversions === 1) return 'escaped form'
+          assert.equal(conversions, 2)
+          const result = (reject ? fail : late)({}, { data: options.data })
+          return reject ? '' : '[' + result + ']'
+        }
+      })
+    })
+    assert.equal(await hb._renderFile('raw.hbs', '{{{value false}}}', {}), '[<late>]')
+    await assert.rejects(hb._renderFile('fail.hbs', '{{{value true}}}', {}), /late failure/)
   })
 
   it('renders a helper registered while template loading is pending', async () => {
