@@ -129,7 +129,7 @@ declare class JavaScriptCompiler {
     itemsSeparatedBy(items: unknown[], separator: string): unknown[];
     invokeKnownHelper(paramSize: any, name: any): void;
     invokeAmbiguous(name: any, helperCall: any): void;
-    invokePartial(isDynamic: any, name: any, indent: any): void;
+    invokePartial(isDynamic: any, name: any, indent: any, paramCount?: number): void;
     assignToHash(key: any): void;
     pushId(type: any, name: any, child: any): void;
     /**

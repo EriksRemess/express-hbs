@@ -86,6 +86,23 @@ describe('layouts', () => {
     }
   })
 
+  it('resolves a relative child layout against its own configured directory for bare parents', async () => {
+    await using temp = await createTempDir('ehbs-relative-layout-')
+    const first = path.join(temp.path, 'first')
+    const second = path.join(temp.path, 'second')
+    await fs.mkdir(first)
+    await fs.mkdir(second)
+    await fs.writeFile(path.join(first, 'parent.hbs'), 'first')
+    await fs.writeFile(path.join(second, 'parent.hbs'), 'second[{{{body}}}]')
+    await fs.writeFile(path.join(second, 'child.hbs'), '{{!< parent}}child[{{{body}}}]')
+    const hb = hbs.create()
+    hb.express({ layoutsDir: [first, second] })
+    for (const cache of [false, true]) {
+      const source = '{{!< ./second/child}}page'
+      assert.equal(await hb._renderFile(path.join(temp.path, 'page.hbs'), source, { cache }), 'second[child[page]]')
+    }
+  })
+
   it('renders an inline view with an empty views directory list', async () => {
     const hb = hbs.create()
     hb.express({ viewsDir: [] })

@@ -41,6 +41,7 @@ declare class ExpressHbs {
     cwd: string;
     _options: any;
     cache: Map<any, any>;
+    _templateLoadId: number;
     defaultLayoutTemplates: Function[];
     isPartialCachingComplete: boolean;
     hasAsyncHelpers: boolean;
@@ -460,18 +461,20 @@ declare class ExpressHbs {
      *
      * @param {Function} template
      * @param {AnyObject} locals
+     * @param {Record<string, string | Function>} [partials]
      * @returns {string}
      */
-    _renderTemplate(template: Function, locals: AnyObject): string;
+    _renderTemplate(template: Function, locals: AnyObject, partials?: Record<string, string | Function>): string;
     /**
      * Renders template output through zero or more layout templates.
      *
      * @param {Function} template
      * @param {AnyObject} locals
      * @param {Function[] | null} layoutTemplates
+     * @param {Record<string, string | Function>} [partials]
      * @returns {string}
      */
-    _renderWithLayouts(template: Function, locals: AnyObject, layoutTemplates: Function[] | null): string;
+    _renderWithLayouts(template: Function, locals: AnyObject, layoutTemplates: Function[] | null, partials?: Record<string, string | Function>): string;
     /**
      * Returns uncached layout info while avoiding rereads for unchanged files.
      *

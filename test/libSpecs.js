@@ -96,6 +96,10 @@ describe('lib helpers', () => {
       await assert.rejects(done(cache), /boom/);
     });
 
+    it('reports a rejection without a reason to a completion callback', async () => {
+      await assert.rejects(resolveCache({ item: Promise.reject(null) }), Error)
+    })
+
     it('should resolve and reject promise-returning resolver callbacks', async () => {
       const resolvedCache = new Map();
       const resolvedId = resolve(resolvedCache, async () => 'promise-value');

@@ -8,6 +8,34 @@ describe('local template options', () => {
   const dirname = path.join(import.meta.dirname, 'localTemplateOptions');
 
   describe('express', () => {
+    for (const [label, root, expected] of [
+      ['array', ['one', 'two'], '2'],
+      ['string', 'text', '4'],
+      ['null', null, '']
+    ]) {
+      it(`keeps an explicit ${label} root through deferred blocks and partials`, async () => {
+        const hb = hbs.create()
+        hb.express()
+        hb.registerPartial('item', '{{@root.length}}:{{leaf}}')
+        hb.registerAsyncHelper('leaf', async () => 'ok')
+        hb.registerAsyncHelper('later', async function(options) {
+          await Promise.resolve()
+          return options.fn(this)
+        })
+        const source = '{{#each rows}}{{#later}}{{#contentFor "header"}}{{> item}}{{/contentFor}}{{block "header"}}{{/later}}{{/each}}'
+        const locals = { rows: [1], _templateOptions: { data: { root } } }
+        assert.equal(await hb._renderFile('page.hbs', source, locals), expected + ':ok')
+      })
+    }
+
+    it('keeps application fields on @root separate from engine caches', async () => {
+      const hb = hbs.create()
+      const root = { blockCache: 'blocks', resolverCache: 'values' }
+      hb.express({ templateOptions: { data: { root } } })
+      hb.registerAsyncHelper('leaf', async () => 'ok')
+      const source = '{{#contentFor "name"}}{{@root.blockCache}}/{{@root.resolverCache}}/{{leaf}}{{/contentFor}}{{block "name"}}'
+      assert.equal(await hb._renderFile('page.hbs', source, {}), 'blocks/values/ok')
+    })
 
     it('renders data added to initially empty global template options', async () => {
       const hb = hbs.create()

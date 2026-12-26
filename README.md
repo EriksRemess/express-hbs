@@ -345,9 +345,7 @@ In file `app.js`
 
 ```js
 // http://expressjs.com/api.html#app.locals
-app.locals({
-  PROD_MODE: app.get('env') === 'production'
-});
+app.locals.PROD_MODE = app.get('env') === 'production';
 ```
 
 File `views/layout/default.hbs`

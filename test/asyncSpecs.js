@@ -38,6 +38,47 @@ async function requestAll(app, users) {
 }
 
 describe('async', () => {
+  it('keeps both representations of a shared value in the same template', async () => {
+    const hb = hbs.create()
+    hb.express()
+    hb.registerAsyncHelper('item', async () => ({ toString: () => '<raw>', toHTML: () => '<html>' }))
+    const source = '{{#with (item)}}{{{this}}}|{{this}}{{/with}}'
+    assert.equal(await hb._renderFile('shared.hbs', source, {}), '<raw>|<html>')
+  })
+
+  it('resolves repeated escapes inside async helper results', async () => {
+    const hb = hbs.create()
+    hb.express()
+    const escape = hb.Utils.escapeExpression
+    hb.registerAsyncHelper('leaf', async () => '<&')
+    hb.registerAsyncHelper('twice', async value => escape(escape(value)))
+    assert.equal(await hb._renderFile('nested.hbs', '{{{twice (leaf)}}}|{{twice (leaf)}}', {}),
+      '&amp;lt;&amp;amp;|&amp;amp;lt;&amp;amp;amp;')
+  })
+
+  it('escapes the rendered body inside a deferred layout block', async () => {
+    const hb = hbs.create()
+    hb.express()
+    hb.registerAsyncHelper('item', async () => ({ toString: () => '<raw>', toHTML: () => '<html>' }))
+    hb.registerAsyncHelper('later', async function(options) {
+      await Promise.resolve()
+      return options.fn(this)
+    })
+    const layout = hb.compile('{{#later}}{{body}}|{{{body}}}{{/later}}')
+    const locals = { resolverCache: new Map(), blockCache: Object.create(null) }
+    const page = hb.compile('{{{item}}}/{{item}}')
+    const output = hb._renderWithLayouts(page, locals, [layout])
+    assert.equal(await hb._resolveAsyncHtml(locals.resolverCache, output), '&lt;raw&gt;/&lt;html&gt;|<raw>/<html>')
+  })
+
+  it('escapes block contents once even for async raw SafeStrings', async () => {
+    const hb = hbs.create()
+    hb.express()
+    hb.registerAsyncHelper('item', async () => new hb.SafeString('<b>'))
+    const source = '{{#contentFor "header"}}{{{item}}}{{/contentFor}}{{block "header"}}'
+    assert.equal(await hb._renderFile('block.hbs', source, {}), '&lt;b&gt;')
+  })
+
   it('preserves each layout body until deferred blocks finish', async () => {
     const hb = hbs.create();
     hb.express();
@@ -354,6 +395,19 @@ describe('async', () => {
       '{{#*inline "p"}}OUTER{{/inline}}{{#later}}{{> p}}/{{#*inline "q"}}INNER{{/inline}}{{#later}}{{> q}}/{{> p}}{{/later}}{{/later}}!',
       {}), 'OUTER/INNER/OUTER!');
   });
+
+  it('keeps the declaring template scope when a partial calls back after a delay', async () => {
+    const hb = hbs.create()
+    hb.express()
+    hb.registerPartial('inner', '{{#*inline "label"}}inner{{/inline}}{{#later}}{{> label}}/{{> row}}{{/later}}')
+    hb.registerAsyncHelper('later', async function(options) {
+      await Promise.resolve()
+      return options.fn(this)
+    })
+    const source = '{{#*inline "label"}}{{name}}{{/inline}}{{#*inline "row"}}{{> label}}{{/inline}}{{> inner}}'
+    const render = name => hb._renderFile('outer.hbs', source, { cache: true, name })
+    assert.deepEqual(await Promise.all([render('A'), render('B')]), ['inner/A', 'inner/B'])
+  })
 
   it('preserves prototype policies in deferred blocks and retained lookup functions', () => {
     const hb = hbs.create().handlebars;
